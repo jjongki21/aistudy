@@ -208,7 +208,8 @@
     shell('cityadmin', '지자체 관리', '지자체 추가·상태', `
       <div class="row c-4-8">
         <form class="card" id="f" novalidate><div class="card-h"><h3>지자체 추가</h3></div><div class="card-b">
-          <div class="field"><label for="rq">전국 지자체 검색</label><input class="input" id="rq" autocomplete="off" placeholder="예) 경상북도, 구미시, 수성구"></div>
+          <div class="field"><label for="rs">시·도</label><select class="select" id="rs"><option value="">전국</option></select></div>
+          <div class="field"><label for="rq">이름 검색</label><input class="input" id="rq" autocomplete="off" placeholder="예) 전라남도, 구미시, 수성구"></div>
           <div id="rl" class="region-list"></div>
           <div id="pick" hidden>
             <div class="field"><label>추가할 지자체</label><b id="pn"></b></div>
@@ -233,12 +234,13 @@
     const search = async () => {
       const my = ++turn, q = $('#rq').value.trim().replace(/\s+/g, ' ');
       picked = null; $('#pick').hidden = true; $('#e').textContent = '';
-      if (q.length < 2) return ($('#rl').innerHTML = '');
       try {
         regions = regions || await A.regions();
-        if (!regions.length) { if (my === turn) $('#e').textContent = '학교 현황에서 학교 목록 불러오기를 먼저 눌러 주세요.'; return; }
         if (my !== turn || !$('#rl')) return;
-        const items = regions.filter((r) => q.split(' ').every((w) => r.search.includes(w)));
+        if (!regions.length) return ($('#e').textContent = '학교 현황에서 학교 목록 불러오기를 먼저 눌러 주세요.');
+        const sido = $('#rs');
+        if (sido.options.length === 1) sido.insertAdjacentHTML('beforeend', [...new Set(regions.map((r) => r.sido))].map((s) => `<option>${esc(s)}</option>`).join(''));
+        const items = regions.filter((r) => (!sido.value || r.sido === sido.value) && q.split(' ').every((w) => r.search.includes(w) || (w.length > 3 && r.sido.includes(w))));
         $('#rl').innerHTML = items.length ? items.map((r, i) => `<button type="button" data-i="${i}" ${r.state ? 'disabled' : ''}><span><b>${esc(r.title)}</b><small>학교 ${num(r.schools)}곳</small></span>${r.state ? `<span class="badge green">${r.state === 'active' ? '서비스 중' : '시·도 전체에 포함'}</span>` : ''}</button>`).join('') : '<p class="hint">검색 결과가 없어요.</p>';
         $$('#rl [data-i]').forEach((b) => b.onclick = () => {
           picked = items[b.dataset.i];
@@ -246,6 +248,8 @@
         });
       } catch (err) { if (my === turn && $('#e')) $('#e').textContent = err.message; }
     };
+    search();
+    $('#rs').onchange = search;
     let timer;
     $('#rq').oninput = () => { clearTimeout(timer); timer = setTimeout(() => { if ($('#rq')) search(); }, 250); };
     $('#f').onsubmit = async (e) => {

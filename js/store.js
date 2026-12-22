@@ -249,6 +249,8 @@
   // ---------- 조회 헬퍼 ----------
   const SIDO = { 충청북도: '충북', 충청남도: '충남', 전라북도: '전북', 전라남도: '전남', 경상북도: '경북', 경상남도: '경남' };
   const shortSido = (s) => SIDO[s] || (s.match(/\((.+)\)/) || [])[1] || s.slice(0, 2); // 전남광주통합특별시(광주) → 광주
+  /** 나이스의 공식 이름 대신 흔히 부르는 이름으로도 찾게 한다 */
+  const SIDO_ALIAS = { 충북: '충청도', 충남: '충청도', 경북: '경상도', 경남: '경상도', 전북: '전라북도 전라도', 전남: '전라남도 전라도', 광주: '광주광역시 전라도', 강원: '강원도', 제주: '제주도', 세종: '세종시', 서울: '서울시', 부산: '부산시', 대구: '대구시', 인천: '인천시', 대전: '대전시', 울산: '울산시' };
   /** 한글 → 영문 소문자 (지역 코드용): 경산 → gyeongsan */
   function romanize(t) {
     const I = 'g kk n d tt r m b pp s ss  j jj ch k t p h'.split(' '), V = 'a ae ya yae eo e yeo ye o wa wae oe yo u wo we wi yu eu ui i'.split(' ');
@@ -463,8 +465,9 @@
     },
     /** 전국 지자체 → [{ sido, sigungu('전체'면 시·도 전체, 세종은 ''), schools, state, title, search }] */
     async regions() {
+      // 검색어에 '전남광주통합특별시'는 넣지 않는다. '광주'를 찾을 때 전남까지 나오기 때문
       const list = (await all(() => sb.rpc('manager_regions').order('sido').order('sigungu'))).filter((r) => r.sido !== '재외한국학교');
-      list.forEach((r) => { r.title = `${r.sido} ${r.sigungu}`.trim(); r.search = `${r.title} ${shortSido(r.sido)} ${r.sigungu}`; });
+      list.forEach((r) => { r.title = `${r.sido} ${r.sigungu}`.trim(); const s = shortSido(r.sido); r.search = `${r.sido.includes('(') ? '' : r.sido} ${s} ${SIDO_ALIAS[s] || ''} ${r.sigungu}`; });
       return list.sort((a, b) => a.sido.localeCompare(b.sido) || (b.sigungu === '전체') - (a.sigungu === '전체') || a.sigungu.localeCompare(b.sigungu));
     },
     /** 지자체 추가 → 등록된 학교 수. regions: 이름이 겹치는 지역을 가리는 데 쓴다 */
