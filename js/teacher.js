@@ -1,0 +1,195 @@
+/* =========================================================================
+ * teacher.js — 담임선생님 화면 (로그인은 학생과 같은 index.html에서 한다)
+ * 라우트: #/join(초대 코드로 등록) #/first(첫 비밀번호) #/class(우리 반)
+ * ========================================================================= */
+(function () {
+  'use strict';
+  const { $, $$, toast, modal, confirmBox, go, busy } = UI;
+  const T = Store.Teacher;
+  const { esc, daysAgo } = Store.util;
+  const app = document.getElementById('app');
+  const toLogin = () => location.replace('index.html#/login');
+  const maxGrade = (level) => (level === 'elementary' ? 6 : 3);
+  const gradeOptions = (level, cur) => Array.from({ length: maxGrade(level) }, (_, i) => `<option value="${i + 1}" ${cur === i + 1 ? 'selected' : ''}>${i + 1}학년</option>`).join('');
+
+  // ---------------------------------------------------------------- 선생님 등록
+  function pageJoin() {
+    if (T.me()) return go('class');
+    const card = (inner) => { app.innerHTML = `<div class="auth"><form class="auth-card" id="f" novalidate><div class="brand"><span class="logo">🤖</span>AI 학습 지원</div>${inner}<p class="foot" style="margin-top:16px"><a href="index.html#/login">로그인으로 돌아가기</a></p></form></div>`; };
+    const err = (msg) => { $('#e').textContent = msg; };
+    const stepCode = () => {
+      card(`<h1>선생님 등록</h1><p class="sub">학교에서 받은 초대 코드를 입력하세요</p>
+        <div class="field"><label for="code">초대 코드</label><input class="input" id="code" autocomplete="off" autocapitalize="characters" maxlength="14"></div>
+        <div class="err" id="e"></div><button class="btn btn-grad btn-block" type="submit">다음</button>`);
+      $('#f').onsubmit = (e) => {
+        e.preventDefault(); err('');
+        const code = $('#code').value.trim();
+        if (!code) return err('초대 코드를 입력하세요.');
+        busy($('#f button'), async () => stepForm(code, await T.checkCode(code)), err);
+      };
+    };
+    const stepForm = (code, s) => {
+      card(`<h1>${esc(s.school)}</h1><p class="sub">${esc(s.city)}</p>
+        <div class="field"><label for="name">선생님 이름</label><input class="input" id="name" maxlength="30" autocomplete="name"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div class="field"><label for="grade">담임 학년</label><select class="select" id="grade"><option value="">선택</option>${gradeOptions(s.level)}</select></div>
+          <div class="field"><label for="cls">반</label><input class="input" id="cls" maxlength="10" placeholder="예) 3"></div></div>
+        <div class="field"><label for="id">아이디</label><input class="input" id="id" placeholder="영문 소문자/숫자 3~20자" autocomplete="username" autocapitalize="none"></div>
+        <div class="field"><label for="pw">비밀번호</label><input class="input" id="pw" type="password" placeholder="영문과 숫자를 섞어 8자 이상" autocomplete="new-password"></div>
+        <div class="field"><label for="pw2">비밀번호 한 번 더</label><input class="input" id="pw2" type="password" autocomplete="new-password"></div>
+        <div class="err" id="e"></div><button class="btn btn-grad btn-block" type="submit">등록하고 시작하기</button>`);
+      $('#f').onsubmit = (e) => {
+        e.preventDefault(); err('');
+        const v = (id) => $('#' + id).value.trim(), pw = $('#pw').value;
+        const d = { code, name: v('name'), grade: Number(v('grade')), className: v('cls').replace(/반$/, '').trim(), loginId: v('id').toLowerCase(), pw };
+        if (!d.name) return err('이름을 입력하세요.');
+        if (!d.grade || !d.className) return err('학년과 반을 입력하세요.');
+        if (!/^[a-z0-9]{3,20}$/.test(d.loginId)) return err('아이디는 영문 소문자/숫자 3~20자로 입력하세요.');
+        const bad = UI.checkPw(pw) || (pw !== $('#pw2').value ? '두 비밀번호가 서로 달라요.' : '');
+        if (bad) return err(bad);
+        busy($('#f button'), async () => { await T.signup(d); go('class'); }, err);
+      };
+    };
+    stepCode();
+  }
+
+  // ---------------------------------------------------------------- 우리 반
+  function pageClass() {
+    const me = T.me();
+    if (!me) return toLogin();
+    if (me.mustChange) return go('first');
+    const sc = Store.school(me.schoolId), list = T.students(), free = T.unassigned();
+    app.innerHTML = `
+      <header class="topbar"><div class="topbar-in" style="justify-content:space-between">
+        <span class="tb-brand"><span class="logo">🤖</span><span><b>${esc(sc.name)}</b><small>AI 학습 지원</small></span></span>
+        <div class="dd" id="me"><button class="me-btn" type="button">${esc(me.name)} 선생님 ▾</button>
+          <div class="dd-menu right"><button type="button" data-act="edit">학년·반 변경</button><button type="button" data-act="pw">비밀번호 변경</button><button type="button" data-act="out">로그아웃</button></div></div>
+      </div></header>
+      <main class="page" style="max-width:760px">
+        <div class="page-h"><div class="grow"><h1>${me.grade}학년 ${esc(me.className)}반</h1><p>학생 ${list.length}명</p></div>
+          <button class="btn btn-primary" type="button" id="add">학생 추가</button></div>
+        ${free.length ? `<button class="btn btn-outline btn-block" type="button" id="claim" style="margin-bottom:14px">담임이 없는 우리 학교 학생 ${free.length}명 데려오기</button>` : ''}
+        <div class="card" style="padding:8px 16px">${list.length ? list.map((s) => `
+          <button class="ritem" type="button" data-st="${s.id}"><span class="rtxt"><b>${esc(s.name)}</b><small>${esc(s.loginId)} · ${s.lastLogin ? daysAgo(s.lastLogin) + ' 접속' : '아직 접속 안 함'}</small></span>
+            ${s.active ? '' : '<span class="badge red">정지</span>'}<span class="ago">이번 달 ${s.monthCount}회</span></button>`).join('')
+          : '<div class="empty">학생 추가를 눌러 이름을 넣으면<br>아이디와 비밀번호가 만들어져요.</div>'}</div>
+      </main>`;
+    const dd = $('#me');
+    $('button', dd).onclick = (e) => { e.stopPropagation(); dd.classList.toggle('open'); };
+    $('[data-act="edit"]').onclick = openEdit;
+    $('[data-act="pw"]').onclick = () => UI.passwordModal(T.changePassword);
+    $('[data-act="out"]').onclick = async () => { await T.logout(); toLogin(); };
+    $('#add').onclick = openAdd;
+    if ($('#claim')) $('#claim').onclick = openClaim;
+    $$('[data-st]').forEach((b) => b.onclick = () => openStudent(list.find((s) => s.id === b.dataset.st)));
+  }
+  document.addEventListener('click', () => { const d = $('#me'); if (d) d.classList.remove('open'); });
+
+  const head = (t) => `<div class="modal-h"><h3>${t}</h3><button class="btn-icon" type="button" data-close aria-label="닫기">✕</button></div>`;
+
+  function openAdd() {
+    const m = modal(`${head('학생 추가')}<form data-f novalidate style="display:contents"><div class="modal-b">
+        <div class="field"><label for="names">학생 이름 (한 줄에 한 명)</label><textarea class="textarea" id="names" rows="8" placeholder="김하늘&#10;이바다&#10;박나무"></textarea></div>
+        <label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" id="consent"> 보호자 동의서를 받았어요</label>
+        <div class="err" data-e></div></div>
+      <div class="modal-f"><button class="btn btn-primary btn-block" type="submit">아이디 만들기</button></div></form>`);
+    const btn = $('[type=submit]', m.el), box = $('#names', m.el), err = (msg) => { $('[data-e]', m.el).textContent = msg; };
+    const names = () => box.value.split(/[\n,\t]+/).map((s) => s.replace(/^\s*\d+[.)]?\s*/, '').trim()).filter(Boolean); // 명단의 앞 번호는 뺀다
+    box.oninput = () => { const n = names().length; btn.textContent = n ? `${n}명 아이디 만들기` : '아이디 만들기'; };
+    $('[data-f]', m.el).onsubmit = (e) => {
+      e.preventDefault(); err('');
+      const list = names();
+      if (!list.length) return err('학생 이름을 입력하세요.');
+      if (list.length > 50) return err('한 번에 50명까지 추가할 수 있어요.');
+      if (!$('#consent', m.el).checked) return err('보호자 동의서를 받은 뒤에 추가할 수 있어요.');
+      const label = btn.textContent;
+      btn.textContent = '만드는 중...';
+      busy(btn, async () => {
+        const r = await T.addStudents(list, true);
+        m.close(); pageClass(); openSlips(r.created, r.failed, r.reason);
+      }, (msg) => { btn.textContent = label; err(msg); });
+    };
+  }
+
+  /** 아이디 쪽지. 임시 비밀번호는 여기서만 볼 수 있어서 바깥을 눌러도 닫히지 않게 한다 */
+  function openSlips(list, failed, reason) {
+    const site = location.origin + location.pathname.replace(/teacher\.html$/, '');
+    const slips = list.map((s) => `<div class="slip"><b>${esc(s.name)}</b><span>아이디 <strong>${esc(s.loginId)}</strong></span><span>비밀번호 <strong>${esc(s.pw)}</strong></span><small>${esc(site)}</small></div>`).join('');
+    const m = modal(`<div class="modal-h"><h3>${list.length > 1 ? `${list.length}명의 아이디` : '아이디와 새 비밀번호'}</h3></div>
+      <div class="modal-b"><p style="margin-bottom:12px">비밀번호는 지금만 볼 수 있어요. 인쇄하거나 복사해 두세요.</p>
+        ${failed && failed.length ? `<p class="err" style="margin-bottom:12px">만들지 못한 학생: ${esc(failed.join(', '))}${reason ? `<br>${esc(reason)}` : ''}</p>` : ''}
+        <div class="slips">${slips}</div></div>
+      <div class="modal-f"><button class="btn btn-outline" type="button" data-close>닫기</button><button class="btn btn-outline" type="button" data-copy>복사</button><button class="btn btn-primary" type="button" data-print>인쇄</button></div>`,
+    { locked: true, size: 'lg' });
+    $('[data-copy]', m.el).onclick = async () => {
+      const text = `${site}\n` + list.map((s) => `${s.name}\t${s.loginId}\t${s.pw}`).join('\n');
+      try { await navigator.clipboard.writeText(text); toast('복사했어요.'); } catch (e) { toast('복사하지 못했어요. 인쇄를 이용해 주세요.', true); }
+    };
+    $('[data-print]', m.el).onclick = () => {
+      const p = document.createElement('div');
+      p.id = 'print'; p.className = 'slips'; p.innerHTML = slips;
+      document.body.appendChild(p);
+      window.addEventListener('afterprint', () => p.remove(), { once: true });
+      window.print();
+    };
+  }
+
+  function openStudent(s) {
+    const m = modal(`${head(esc(s.name))}<div class="modal-b" style="display:grid;gap:10px">
+      <p style="color:var(--text-2)">아이디 <b>${esc(s.loginId)}</b> · 이번 달 ${s.monthCount}회 사용</p>
+      <button class="btn btn-outline" type="button" data-pw>비밀번호 새로 만들기</button>
+      <button class="btn btn-outline" type="button" data-on>${s.active ? '사용 정지' : '다시 사용하게 하기'}</button>
+      <button class="btn btn-danger" type="button" data-out>우리 반에서 내보내기</button></div>`);
+    $('[data-pw]', m.el).onclick = async (e) => {
+      const b = e.currentTarget;
+      if (!await confirmBox('비밀번호 새로 만들기', `${esc(s.name)} 학생의 지금 비밀번호는 쓸 수 없게 돼요.`, '새로 만들기')) return;
+      busy(b, async () => { const r = await T.resetPassword(s.id); m.close(); openSlips([r]); });
+    };
+    $('[data-on]', m.el).onclick = (e) => busy(e.currentTarget, async () => { await T.setActive(s.id, !s.active); m.close(); toast(s.active ? '다시 사용할 수 있어요.' : '사용을 정지했어요.'); pageClass(); });
+    $('[data-out]', m.el).onclick = async (e) => {
+      const b = e.currentTarget;
+      if (!await confirmBox('우리 반에서 내보내기', `${esc(s.name)} 학생의 아이디와 기록은 그대로 남고, 새 담임선생님이 데려갈 수 있어요.`, '내보내기')) return;
+      busy(b, async () => { await T.release([s.id]); m.close(); toast('내보냈어요.'); pageClass(); });
+    };
+  }
+
+  function openClaim() {
+    const m = modal(`${head('우리 반으로 데려오기')}<div class="modal-b">${T.unassigned().map((s) => `
+        <label class="ritem"><input type="checkbox" value="${s.id}"><span class="rtxt"><b>${esc(s.name)}</b><small>${esc(s.loginId)}${s.grade ? ` · ${s.grade}학년` : ''}</small></span></label>`).join('')}</div>
+      <div class="modal-f"><button class="btn btn-primary btn-block" type="button" data-ok>데려오기</button></div>`);
+    $('[data-ok]', m.el).onclick = (e) => {
+      const ids = $$('input:checked', m.el).map((i) => i.value);
+      if (!ids.length) return toast('학생을 선택하세요.', true);
+      busy(e.currentTarget, async () => { const n = await T.claim(ids); m.close(); toast(`${n}명을 데려왔어요.`); pageClass(); });
+    };
+  }
+
+  function openEdit() {
+    const me = T.me(), list = T.students();
+    const m = modal(`${head('학년·반 변경')}<form data-f novalidate style="display:contents"><div class="modal-b">
+        <div class="field"><label for="g">학년</label><select class="select" id="g">${gradeOptions(Store.school(me.schoolId).level, me.grade)}</select></div>
+        <div class="field"><label for="c">반</label><input class="input" id="c" maxlength="10" value="${esc(me.className)}"></div>
+        ${list.length ? `<button class="btn btn-danger btn-block" type="button" data-all>지금 학생 ${list.length}명 모두 내보내기</button>` : ''}
+        <div class="err" data-e></div></div>
+      <div class="modal-f"><button class="btn btn-primary btn-block" type="submit">저장</button></div></form>`);
+    const err = (msg) => { $('[data-e]', m.el).textContent = msg; };
+    $('[data-f]', m.el).onsubmit = (e) => {
+      e.preventDefault();
+      const c = $('#c', m.el).value.replace(/반\s*$/, '').trim();
+      if (!c) return err('반을 입력하세요.');
+      busy($('[type=submit]', m.el), async () => { await T.updateClass(Number($('#g', m.el).value), c); m.close(); toast('저장했어요.'); pageClass(); }, err);
+    };
+    if (list.length) $('[data-all]', m.el).onclick = async (e) => {
+      const b = e.currentTarget;
+      if (!await confirmBox('모두 내보내기', '학생들의 아이디와 기록은 그대로 남고, 새 담임선생님이 데려갈 수 있어요.', '모두 내보내기', true)) return;
+      busy(b, async () => { await T.release(list.map((s) => s.id)); m.close(); toast('모두 내보냈어요.'); pageClass(); }, err);
+    };
+  }
+
+  // ---------------------------------------------------------------- 라우팅
+  UI.router({
+    join: pageJoin,
+    first: () => { const me = T.me(); if (!me) return toLogin(); if (!me.mustChange) return go('class'); UI.firstLogin(esc(me.name) + ' 선생', T.firstPassword, () => go('class'), async () => { await T.logout(); toLogin(); }); },
+    class: pageClass,
+  }, () => (T.me() ? go('class') : toLogin()), () => Store.sync())();
+})();

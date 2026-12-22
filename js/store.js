@@ -8,8 +8,8 @@
   'use strict';
 
   const CFG = global.AISTUDY_CONFIG;
-  const ROLE = document.documentElement.dataset.role; // 'member' | 'manager'
-  const sb = global.supabase.createClient(CFG.url, CFG.anonKey, { auth: { storageKey: 'aistudy_' + ROLE } });
+  const ROLE = document.documentElement.dataset.role; // 'member' | 'teacher' | 'manager'
+  const sb = global.supabase.createClient(CFG.url, CFG.anonKey, { auth: { storageKey: ROLE === 'manager' ? 'aistudy_manager' : 'aistudy_member' } });
 
   // ---------- 공통 상수 ----------
   const FEATURES = {
@@ -57,6 +57,8 @@
     DIFFERENT_CITY: '같은 지자체의 학교로만 변경할 수 있어요.',
     FORBIDDEN: '권한이 없어요.',
     INVALID_AMOUNT: '충전량을 1 이상 입력하세요.',
+    STUDENT_LIMIT: '한 선생님이 등록할 수 있는 학생 수를 넘었어요.',
+    INVALID_GRADE: '학년을 확인해 주세요.',
   };
   /** 쿼리 실행: 실패하면 사용자용 메시지로 예외 */
   async function run(query, messages) {
@@ -88,6 +90,7 @@
     throw new Error(msg || '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
   }
   const ai = async (action, params) => (await callFn('ai', Object.assign({ action }, params))).data;
+  const accounts = async (action, params) => (await callFn('accounts', Object.assign({ action }, params))).data;
 
   // ---------- 행 변환 (DB 열 → 화면에서 쓰는 이름) ----------
   const ts = (v) => (v ? new Date(v).getTime() : 0);
@@ -96,7 +99,9 @@
     code: c.code, name: c.name, logo: c.logo_url || '', status: c.is_active ? 'active' : 'inactive',
     balance: a ? a.balance : 0, monthly: a ? a.monthly_amount : 0, start: (a && a.contract_start) || '', end: (a && a.contract_end) || '', contractActive: !!(a && a.contract_active),
   });
-  const toStudent = (s) => ({ id: s.id, loginId: s.login_id, name: s.name, phone: s.phone, birth: s.birth, schoolId: s.school_id, grade: s.grade || 0, joinedAt: ts(s.joined_at), lastLogin: ts(s.last_login_at) });
+  const toStudent = (s) => ({ id: s.id, loginId: s.login_id, name: s.name, phone: s.phone, birth: s.birth, schoolId: s.school_id, grade: s.grade || 0, teacherId: s.teacher_id, active: s.is_active, mustChange: s.must_change_password, joinedAt: ts(s.joined_at), lastLogin: ts(s.last_login_at) });
+  const toTeacher = (t) => ({ id: t.user_id, loginId: t.login_id, name: t.name, schoolId: t.school_id, grade: t.grade, className: t.class_name, active: t.is_active, mustChange: t.must_change_password, joinedAt: ts(t.joined_at) });
+  const toInvite = (i) => ({ schoolId: i.school_id, code: i.code, teacherLimit: i.teacher_limit, active: i.is_active });
   const toRecord = (r) => ({ id: r.id, studentId: r.student_id, subject: r.subject, question: r.question, image: '', imagePath: r.image_path, steps: r.steps || [], answer: r.answer, createdAt: ts(r.created_at), minutes: r.minutes, star: r.is_starred, unitId: r.unit_id, similar: [] });
   const toSimilar = (s) => ({ id: s.id, question: s.question, answer: s.answer || '', steps: s.steps || [], userAnswer: s.user_answer ?? null, correct: s.is_correct ?? null, createdAt: ts(s.created_at) });
   const toUsage = (u) => ({ id: u.id, studentId: u.student_id, cityCode: u.city_code, feature: u.feature, points: u.points, at: ts(u.created_at), recordId: u.record_id });
@@ -104,10 +109,11 @@
   const toNote = (w) => ({ id: w.id, studentId: w.student_id, recordId: w.record_id, folder: w.folder, createdAt: ts(w.created_at) });
 
   // ---------- 메모리 ----------
-  const empty = () => ({ cities: [], schools: [], students: [], units: [], records: [], usage: [], wrongnotes: [], folders: [], settings: { prices: {}, models: {} }, chargeLog: [], everUsed: {} });
+  const empty = () => ({ cities: [], schools: [], students: [], units: [], records: [], usage: [], wrongnotes: [], folders: [], settings: { prices: {}, models: {} }, chargeLog: [], everUsed: {}, teachers: [], invites: [], limits: {}, classList: [], unassigned: [] });
   let db = empty();
-  let meId = null, manager = null;
+  let meId = null, manager = null, teacher = null;
   let loadedAt = 0, loading = null;
+  let blocked = false; // 정지된 계정으로 로그인하려 했는지
   const signed = {}; // 사진 경로 → { url, until }
 
   /** 화면 진입 전에 호출. 1분 안에 받은 데이터가 있으면 다시 받지 않는다 */
@@ -120,7 +126,7 @@
   async function load() {
     const { data: { session } } = await sb.auth.getSession();
     const next = empty();
-    let nextMe = null, nextManager = null;
+    let nextMe = null, nextManager = null, nextTeacher = null;
     const base = [all(() => sb.from('cities').select('*').order('code')), all(() => sb.from('schools').select('*').order('id'))];
 
     if (session && ROLE === 'member') {
@@ -136,19 +142,31 @@
         run(sb.from('note_folders').select('name').order('name')),
       ]));
       next.cities = cities.map((c) => toCity(c)); next.schools = schools.map(toSchool);
-      if (me) {
+      if (me && me.is_active) {
         nextMe = uid;
         next.students = [toStudent(me)]; next.units = units.map(toUnit); next.records = records.map(toRecord);
         next.usage = usage.map(toUsage); next.wrongnotes = notes.map(toNote); next.folders = folders.map((f) => f.name);
         const byId = new Map(next.records.map((r) => [r.id, r]));
         similar.forEach((s) => { const r = byId.get(s.record_id); if (r) r.similar.push(toSimilar(s)); });
         await signImages(next.records);
-      } else await sb.auth.signOut({ scope: 'local' });
+      } else {
+        const t = me ? null : await run(sb.from('teachers').select('*').eq('user_id', uid).maybeSingle());
+        if (t && t.is_active) nextTeacher = toTeacher(t); // 화면이 선생님 페이지로 보낸다
+        else { await sb.auth.signOut({ scope: 'local' }); if (me || t) blocked = true; }
+      }
+    } else if (session && ROLE === 'teacher') {
+      const t = await run(sb.from('teachers').select('*').eq('user_id', session.user.id).maybeSingle());
+      if (t && t.is_active) {
+        const [cities, schools, list, free] = await Promise.all(base.concat([run(sb.rpc('teacher_class').order('name')), run(sb.rpc('teacher_unassigned').order('name'))]));
+        nextTeacher = toTeacher(t);
+        next.cities = cities.map((c) => toCity(c)); next.schools = schools.map(toSchool);
+        next.classList = list.map((s) => Object.assign(toStudent(s), { monthCount: s.month_count })); next.unassigned = free.map(toStudent);
+      }
     } else if (session && ROLE === 'manager') {
       const m = await run(sb.from('managers').select('*').eq('user_id', session.user.id).maybeSingle());
       if (m) {
         const since = new Date(startOfMonth(startOfMonth() - DAY)).toISOString();
-        const [cities, schools, accounts, charges, students, units, records, usage, settings, ever] = await Promise.all(base.concat([
+        const [cities, schools, accounts, charges, students, units, records, usage, settings, ever, teachers, invites, limits] = await Promise.all(base.concat([
           all(() => sb.from('city_accounts').select('*').order('city_code')),
           all(() => sb.from('city_charges').select('*').order('id')),
           all(() => sb.from('students').select('*').order('id')),
@@ -157,8 +175,13 @@
           all(() => sb.from('usage_logs').select('*').is('refunded_at', null).gte('created_at', since).order('id')),
           run(sb.from('feature_settings').select('*')),
           all(() => sb.rpc('manager_usage_stats', { p_from: '2000-01-01T00:00:00Z', p_to: new Date(Date.now() + DAY).toISOString() }).order('student_id')),
+          all(() => sb.from('teachers').select('*').order('user_id')),
+          all(() => sb.from('school_invites').select('*').order('school_id')),
+          run(sb.from('app_settings').select('student_daily_limit, students_per_teacher').single()),
         ]));
         nextManager = { id: m.user_id, name: m.name };
+        next.teachers = teachers.map(toTeacher); next.invites = invites.map(toInvite);
+        next.limits = { daily: limits.student_daily_limit, perTeacher: limits.students_per_teacher };
         const acc = new Map(accounts.map((a) => [a.city_code, a]));
         next.cities = cities.map((c) => toCity(c, acc.get(c.code))); next.schools = schools.map(toSchool);
         next.students = students.map(toStudent); next.units = units.map(toUnit); next.records = records.map(toRecord); next.usage = usage.map(toUsage);
@@ -166,11 +189,8 @@
         settings.forEach((f) => { next.settings.prices[f.feature] = f.price; next.settings.models[f.feature] = f.model; });
         ever.forEach((e) => { next.everUsed[e.student_id] = (next.everUsed[e.student_id] || 0) + e.total; });
       } else await sb.auth.signOut({ scope: 'local' });
-    } else if (ROLE === 'member') { // 회원가입 화면용 공개 정보
-      const [cities, schools] = await Promise.all(base);
-      next.cities = cities.map((c) => toCity(c)); next.schools = schools.map(toSchool);
     } else await Promise.all(base);
-    db = next; meId = nextMe; manager = nextManager;
+    db = next; meId = nextMe; manager = nextManager; teacher = nextTeacher;
   }
   /** 비공개 사진은 1시간짜리 임시 주소로만 볼 수 있다 */
   async function signImages(records) {
@@ -197,7 +217,15 @@
     if (e2) throw new Error(e2.code === 'same_password' ? '현재와 다른 비밀번호를 입력하세요.' : '비밀번호를 변경하지 못했어요.');
     await sb.auth.signOut({ scope: 'others' }); // 예전 비밀번호로 로그인한 다른 기기를 끊는다
   }
-  async function signOut() { await sb.auth.signOut({ scope: 'local' }); db = empty(); meId = null; manager = null; loadedAt = 0; }
+  /** 받은 임시 비밀번호로 처음 들어왔을 때: 새 비밀번호로 바꿔야 쓸 수 있다 */
+  async function firstPassword(next) {
+    const { error } = await sb.auth.updateUser({ password: next });
+    if (error) throw new Error(error.code === 'same_password' ? '받은 비밀번호와 다른 비밀번호를 입력하세요.' : '비밀번호를 저장하지 못했어요. 다시 로그인해 주세요.');
+    await run(sb.rpc('finish_first_login'));
+    const me = meId ? student(meId) : teacher;
+    me.mustChange = false;
+  }
+  async function signOut() { await sb.auth.signOut({ scope: 'local' }); db = empty(); meId = null; manager = null; teacher = null; loadedAt = 0; }
 
   // ---------- 조회 헬퍼 ----------
   const school = (id) => db.schools.find((s) => s.id === Number(id));
@@ -217,19 +245,18 @@
   // ======================================================================
   const Member = {
     async login(loginId, pw) {
+      blocked = false;
       await signIn(loginId, pw);
       await sync(true);
-      if (!meId) throw new Error('학생 계정이 아니에요.');
+      if (blocked) throw new Error('사용이 정지된 계정이에요. 선생님에게 문의해 주세요.');
+      if (teacher) return;
+      if (!meId) throw new Error('학생이나 선생님 계정이 아니에요.');
       sb.rpc('touch_login').then(({ error }) => { if (error) console.error(error); });
     },
     logout: signOut,
     me() { return meId ? student(meId) : null; },
-    signup(data) { return callFn('signup', data); },
-    async updateProfile(id, d) {
-      const row = await runOne(sb.from('students').update({ name: d.name, phone: d.phone, birth: d.birth, school_id: Number(d.schoolId), grade: Number(d.grade) }).eq('id', id));
-      Object.assign(student(id), toStudent(row));
-    },
-    changePassword,
+    isTeacher() { return !!teacher; },
+    changePassword, firstPassword,
     records(studentId, subject) {
       return db.records.filter((r) => r.studentId === studentId && (!subject || subject === 'all' || r.subject === subject))
         .sort((a, b) => b.createdAt - a.createdAt);
@@ -319,6 +346,31 @@
   };
 
   // ======================================================================
+  // 선생님 API
+  // ======================================================================
+  const Teacher = {
+    me() { return teacher; },
+    checkCode(code) { return accounts('check_code', { code }); },
+    async signup(d) { await accounts('teacher_signup', d); await signIn(d.loginId, d.pw); await sync(true); },
+    logout: signOut, changePassword, firstPassword,
+    students() { return db.classList; },
+    unassigned() { return db.unassigned; },
+    /** → { created: [{ name, loginId, pw }], failed: [이름], reason } */
+    async addStudents(names, consent) { const r = await accounts('create_students', { names, consent }); await sync(true); return r; },
+    resetPassword(id) { return accounts('reset_password', { userId: id }); },
+    async setActive(id, active) { db.classList.find((s) => s.id === id).active = await run(sb.rpc('teacher_set_active', { p_id: id, p_active: active })); },
+    async claim(ids) { const n = await run(sb.rpc('teacher_claim', { p_ids: ids })); await sync(true); return n; },
+    async release(ids) { const n = await run(sb.rpc('teacher_release', { p_ids: ids })); await sync(true); return n; },
+    async updateClass(grade, className) { await run(sb.rpc('teacher_update_class', { p_grade: grade, p_class: className })); await sync(true); },
+  };
+
+  /** 서버의 contract_ok 와 같은 기준 (표시용) */
+  function contractOk(c) {
+    const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+    return c.status === 'active' && c.contractActive && (!c.start || c.start <= today) && (!c.end || c.end >= today);
+  }
+
+  // ======================================================================
   // 관리자 API
   // ======================================================================
   const Manager = {
@@ -330,8 +382,34 @@
     logout: signOut,
     me() { return manager; },
     changePassword,
-    async signupCode() { return (await run(sb.from('app_settings').select('signup_code').single())).signup_code; },
-    async saveSignupCode(code) { return (await runOne(sb.from('app_settings').update({ signup_code: code }).eq('id', true))).signup_code; },
+    inviteRows() {
+      return db.invites.map((i) => {
+        const s = school(i.schoolId);
+        return Object.assign({}, i, { school: s, cityName: city(s.cityCode).name, contractOk: contractOk(city(s.cityCode)), teachers: db.teachers.filter((t) => t.schoolId === s.id && t.active).length });
+      }).sort((a, b) => a.cityName.localeCompare(b.cityName) || a.school.name.localeCompare(b.school.name));
+    },
+    async saveInvite(schoolId, d) {
+      const row = await runOne(sb.from('school_invites').update({ teacher_limit: d.teacherLimit, is_active: d.active }).eq('school_id', schoolId));
+      Object.assign(db.invites.find((i) => i.schoolId === schoolId), toInvite(row));
+    },
+    async renewInvite(schoolId) {
+      const code = Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
+      const row = await runOne(sb.from('school_invites').update({ code }).eq('school_id', schoolId));
+      Object.assign(db.invites.find((i) => i.schoolId === schoolId), toInvite(row));
+    },
+    teacherRows() {
+      return db.teachers.map((t) => Object.assign({}, t, { school: school(t.schoolId), students: db.students.filter((s) => s.teacherId === t.id).length })).sort((a, b) => b.joinedAt - a.joinedAt);
+    },
+    async setTeacherActive(id, active) {
+      const row = await runOne(sb.from('teachers').update({ is_active: active }).eq('user_id', id));
+      Object.assign(db.teachers.find((t) => t.id === id), toTeacher(row));
+    },
+    resetPassword(id) { return accounts('reset_password', { userId: id }); },
+    limits() { return db.limits; },
+    async saveLimits(d) {
+      await runOne(sb.from('app_settings').update({ student_daily_limit: d.daily, students_per_teacher: d.perTeacher }).eq('id', true));
+      db.limits = { daily: d.daily, perTeacher: d.perTeacher };
+    },
     cities() { return db.cities; },
 
     schoolRows() {
@@ -497,7 +575,7 @@
   global.Store = {
     FEATURES, SUBJECTS, LEVELS, MODELS, DAY,
     load: () => db, sync, school, city, student,
-    Member, Manager,
+    Member, Teacher, Manager,
     util: { fmtDate, fmtDateTime, daysAgo, startOfMonth, startOfWeek, minutesLabel, num, esc, pad, isSameAnswer },
   };
 })(window);

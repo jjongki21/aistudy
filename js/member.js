@@ -1,6 +1,6 @@
 /* =========================================================================
  * member.js — 학생(멤버) 화면
- * 라우트: #/login #/signup #/main #/study #/subject/:code #/report #/wrongnote #/profile
+ * 라우트: #/login #/first #/main #/study #/subject/:code #/report #/wrongnote #/profile
  * ========================================================================= */
 (function () {
   'use strict';
@@ -16,7 +16,9 @@
   // ---------------------------------------------------------------- 공통 셸
   function requireLogin() {
     const me = M.me();
+    if (M.isTeacher()) { location.replace('teacher.html'); return null; }
     if (!me) { go('login'); return null; }
+    if (me.mustChange) { go('first'); return null; }
     return me;
   }
 
@@ -47,7 +49,7 @@
           <div class="dd" data-dd>
             <button class="me-btn" type="button"><span class="avatar">${esc(me.name.slice(0, 1))}</span>${esc(me.name)}님 ▾</button>
             <div class="dd-menu right">
-              <a href="#/profile">개인정보 변경</a>
+              <a href="#/profile">내 정보</a>
               <button type="button" data-act="pw">비밀번호 변경</button>
               <button type="button" data-act="logout">로그아웃</button>
             </div>
@@ -88,7 +90,7 @@
 
   // ---------------------------------------------------------------- 로그인
   function pageLogin() {
-    if (M.me()) return go('main');
+    if (M.me() || M.isTeacher()) return go('main');
     app.innerHTML = `
       <div class="auth"><form class="auth-card" id="f" novalidate>
         <div class="brand"><span class="logo">🤖</span>AI 학습 지원</div>
@@ -98,117 +100,14 @@
         <div class="field"><label for="pw">비밀번호</label><input class="input" id="pw" type="password" placeholder="비밀번호를 입력하세요" autocomplete="current-password"></div>
         <div class="err" id="e"></div>
         <button class="btn btn-grad btn-block" type="submit">로그인</button>
-        <div class="or">또는</div>
-        <p class="foot">아직 계정이 없으신가요? <a href="#/signup">회원가입</a></p>
+        <p class="foot" style="margin-top:18px">아이디는 담임선생님이 나눠 드려요</p>
+        <p class="foot" style="margin-top:6px"><a href="teacher.html#/join">선생님 등록하기</a></p>
       </form></div>`;
     $('#f').onsubmit = (e) => {
       e.preventDefault();
       $('#e').textContent = '';
       busy($('#f button[type=submit]'), async () => { await M.login($('#id').value.trim(), $('#pw').value); go('main'); }, (msg) => { $('#e').textContent = msg; });
     };
-  }
-
-  // ---------------------------------------------------------------- 회원가입 (단계형)
-  function pageSignup() {
-    const st = { step: 1, data: {} };
-    const age = (b) => { const d = new Date(b), n = new Date(); let a = n.getFullYear() - d.getFullYear(); if (n < new Date(n.getFullYear(), d.getMonth(), d.getDate())) a--; return a; };
-    const needGuardian = () => st.data.birth && age(st.data.birth) < 14;
-    const steps = () => needGuardian() ? ['basic', 'guardian', 'school', 'account'] : ['basic', 'school', 'account'];
-
-    function render() {
-      const list = steps(); const key = list[st.step - 1];
-      const pct = (st.step / list.length) * 100;
-      const d = st.data;
-      let body = '';
-      if (key === 'basic') {
-        body = `
-          <div class="field"><label>이름<span class="req">*</span></label><input class="input" name="name" value="${esc(d.name || '')}" placeholder="이름을 입력하세요"></div>
-          <div class="field"><label>휴대폰 번호<span class="req">*</span></label><input class="input" name="phone" value="${esc(d.phone || '')}" inputmode="numeric" placeholder="01012345678 (숫자만 입력)"></div>
-          <div class="field"><label>생년월일<span class="req">*</span></label><input class="input" type="date" name="birth" value="${esc(d.birth || '')}" max="${Store.util.fmtDate(Date.now())}">
-            <span class="hint">만 14세 미만은 법정대리인(학부모) 동의가 추가로 필요해요.</span></div>`;
-      } else if (key === 'guardian') {
-        body = `
-          <p class="hint" style="margin-bottom:14px">만 14세 미만 회원은 개인정보 수집·이용에 법정대리인의 동의가 필요해요.</p>
-          <div class="field"><label>법정대리인 이름<span class="req">*</span></label><input class="input" name="gName" value="${esc(d.gName || '')}"></div>
-          <div class="field"><label>법정대리인 휴대폰<span class="req">*</span></label><input class="input" name="gPhone" value="${esc(d.gPhone || '')}" inputmode="numeric" placeholder="숫자만 입력"></div>
-          <label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;margin-bottom:14px"><input type="checkbox" name="gAgree" ${d.gAgree ? 'checked' : ''}> 법정대리인으로서 자녀의 개인정보 수집·이용에 동의합니다.</label>`;
-      } else if (key === 'school') {
-        const cities = Store.load().cities.filter((c) => c.status === 'active');
-        const schools = Store.load().schools.filter((s) => s.cityCode === d.city && (!d.level || s.level === d.level));
-        const maxGrade = d.level === 'elementary' ? 6 : 3;
-        body = `
-          <div class="field"><label>지역<span class="req">*</span></label><select class="select" name="city"><option value="">지역을 선택하세요</option>${cities.map((c) => `<option value="${c.code}" ${d.city === c.code ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
-          <div class="field"><label>학교 구분<span class="req">*</span></label><div class="seg" id="lv">${Object.entries(Store.LEVELS).map(([k, v]) => `<button type="button" data-lv="${k}" class="${d.level === k ? 'on' : ''}">${v}</button>`).join('')}</div></div>
-          <div class="field"><label>학교명<span class="req">*</span></label><select class="select" name="schoolId" ${d.city ? '' : 'disabled'}><option value="">${d.city ? '학교를 선택하세요' : '지역을 먼저 선택하세요'}</option>${schools.map((s) => `<option value="${s.id}" ${Number(d.schoolId) === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
-          <div class="field"><label>학년<span class="req">*</span></label><select class="select" name="grade"><option value="">학년을 선택하세요</option>${Array.from({ length: maxGrade }, (_, i) => `<option value="${i + 1}" ${Number(d.grade) === i + 1 ? 'selected' : ''}>${i + 1}학년</option>`).join('')}</select></div>`;
-      } else {
-        body = `
-          <div class="field"><label>가입 코드<span class="req">*</span></label><input class="input" name="code" value="${esc(d.code || '')}" placeholder="담당자에게 받은 코드를 입력하세요" autocomplete="off" autocapitalize="characters"></div>
-          <div class="field"><label>아이디<span class="req">*</span></label><input class="input" name="loginId" value="${esc(d.loginId || '')}" placeholder="영문 소문자/숫자 3~20자" autocomplete="off"></div>
-          <div class="field"><label>비밀번호<span class="req">*</span></label><input class="input" type="password" name="pw" placeholder="8자 이상, 영문/숫자/특수문자 중 2종류 이상" autocomplete="new-password"></div>
-          <div class="field"><label>비밀번호 확인<span class="req">*</span></label><input class="input" type="password" name="pw2" autocomplete="new-password"></div>
-          <label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;margin-bottom:14px"><input type="checkbox" name="agree"> [필수] 이용약관 및 개인정보 수집·이용에 동의합니다.</label>`;
-      }
-      app.innerHTML = `
-        <div class="auth"><form class="auth-card" id="f" novalidate>
-          <div class="brand"><span class="logo">🤖</span>AI 학습 지원</div>
-          <h1>회원가입</h1>
-          <p class="sub">지역을 선택하면 해당 지역 학교 재학생만 가입할 수 있어요</p>
-          <div class="progress"><i style="width:${pct}%"></i></div>
-          ${body}
-          <div class="err" id="e"></div>
-          <div style="display:flex;gap:8px">
-            ${st.step > 1 ? '<button class="btn btn-outline" type="button" id="prev">이전</button>' : ''}
-            <button class="btn btn-grad" style="flex:1" type="submit">${st.step === list.length ? '가입 완료' : '다음'}</button>
-          </div>
-          <p class="foot" style="margin-top:16px">이미 계정이 있으신가요? <a href="#/login">로그인</a></p>
-        </form></div>`;
-      const f = $('#f');
-      const collect = () => { $$('input,select', f).forEach((i) => { d[i.name] = i.type === 'checkbox' ? i.checked : i.type === 'password' ? i.value : i.value.trim(); }); };
-      $$('[data-lv]').forEach((b) => b.onclick = () => { collect(); d.level = b.dataset.lv; d.schoolId = ''; d.grade = ''; render(); });
-      const citySel = $('select[name=city]', f);
-      if (citySel) citySel.onchange = () => { collect(); d.schoolId = ''; render(); };
-      if ($('#prev')) $('#prev').onclick = () => { collect(); st.step--; render(); };
-      f.onsubmit = (e) => {
-        e.preventDefault(); collect();
-        const err = validate(key);
-        if (err) { $('#e').textContent = err; return; }
-        if (st.step < steps().length) { st.step++; render(); return; }
-        busy($('button[type=submit]', f), async () => {
-          await M.signup({ code: d.code, loginId: d.loginId, pw: d.pw, name: d.name, phone: d.phone, birth: d.birth, schoolId: d.schoolId, grade: d.grade, guardian: needGuardian() ? { name: d.gName, phone: d.gPhone, agreed: d.gAgree } : null });
-          await M.login(d.loginId, d.pw);
-          toast('가입을 환영해요! 🎉');
-          go('main');
-        }, (msg) => { $('#e').textContent = msg; });
-      };
-    }
-    function validate(key) {
-      const d = st.data;
-      if (key === 'basic') {
-        if (!d.name) return '이름을 입력하세요.';
-        if (!/^01\d{8,9}$/.test(d.phone)) return '휴대폰 번호를 숫자만 정확히 입력하세요.';
-        if (!d.birth) return '생년월일을 입력하세요.';
-      }
-      if (key === 'guardian') {
-        if (!d.gName || !/^01\d{8,9}$/.test(d.gPhone)) return '법정대리인 이름과 휴대폰 번호를 입력하세요.';
-        if (!d.gAgree) return '법정대리인 동의가 필요해요.';
-      }
-      if (key === 'school') {
-        if (!d.city) return '지역을 선택하세요.';
-        if (!d.level) return '학교 구분을 선택하세요.';
-        if (!d.schoolId) return '학교를 선택하세요.';
-        if (!d.grade) return '학년을 선택하세요.';
-      }
-      if (key === 'account') {
-        if (!d.code) return '가입 코드를 입력하세요.';
-        if (!/^[a-z0-9]{3,20}$/.test(d.loginId)) return '아이디는 영문 소문자/숫자 3~20자로 입력하세요.';
-        const pwErr = UI.checkPw(d.pw); if (pwErr) return pwErr;
-        if (d.pw !== d.pw2) return '비밀번호 확인이 일치하지 않아요.';
-        if (!d.agree) return '필수 약관에 동의해 주세요.';
-      }
-      return '';
-    }
-    render();
   }
 
   // ---------------------------------------------------------------- 홈
@@ -685,53 +584,24 @@
     draw();
   }
 
-  // ---------------------------------------------------------------- 개인정보 변경
+  // ---------------------------------------------------------------- 내 정보 (소속은 선생님이 관리하므로 보기만 한다)
   function pageProfile() {
     const me = requireLogin(); if (!me) return;
-    const sc = Store.school(me.schoolId);
-    let level = sc.level;
+    const row = (k, v) => `<div class="field"><label>${k}</label><input class="input" value="${esc(v)}" readonly></div>`;
     shell('', `
-      <div class="page-h"><div class="grow"><h1>개인정보 변경</h1></div><a class="btn btn-outline btn-sm" href="#/main">← 대시보드로</a></div>
-      <form class="card" style="max-width:500px;margin:0 auto" id="f" novalidate>
-        <h3 style="font-size:14px;margin-bottom:14px">기본 정보</h3>
-        <div class="field"><label>아이디<span class="req">*</span></label><input class="input" value="${esc(me.loginId)}" readonly><span class="hint">아이디는 변경할 수 없어요.</span></div>
-        <div class="field"><label>이름<span class="req">*</span></label><input class="input" name="name" value="${esc(me.name)}"></div>
-        <div class="field"><label>휴대폰 번호<span class="req">*</span></label><input class="input" name="phone" value="${esc(me.phone)}" inputmode="numeric"></div>
-        <div class="field"><label>생년월일<span class="req">*</span></label><input class="input" type="date" name="birth" value="${esc(me.birth)}"></div>
-        <h3 style="font-size:14px;margin:22px 0 14px;padding-top:16px;border-top:1px solid var(--line-2)">학교 정보</h3>
-        <div class="field"><label>학교 구분<span class="req">*</span></label><div class="seg">${Object.entries(Store.LEVELS).map(([k, v]) => `<button type="button" data-lv="${k}" class="${level === k ? 'on' : ''}">${v}</button>`).join('')}</div></div>
-        <div class="field"><label>학교명<span class="req">*</span></label><select class="select" name="schoolId" data-sc></select><span class="hint">같은 지자체(${esc(Store.city(sc.cityCode).name)}) 학교로만 변경할 수 있어요.</span></div>
-        <div class="field"><label>학년<span class="req">*</span></label><select class="select" name="grade" data-gr></select></div>
-        <div class="err" id="e"></div>
-        <button class="btn btn-grad btn-block" type="submit">변경사항 저장</button>
-      </form>`);
-    function fill() {
-      const list = Store.load().schools.filter((s) => s.cityCode === sc.cityCode && s.level === level);
-      $('[data-sc]').innerHTML = '<option value="">학교를 선택하세요</option>' + list.map((s) => `<option value="${s.id}" ${s.id === me.schoolId ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
-      const mg = level === 'elementary' ? 6 : 3;
-      $('[data-gr]').innerHTML = '<option value="">학년을 선택하세요</option>' + Array.from({ length: mg }, (_, i) => `<option value="${i + 1}" ${me.grade === i + 1 ? 'selected' : ''}>${i + 1}학년</option>`).join('');
-    }
-    $$('[data-lv]').forEach((b) => b.onclick = () => { level = b.dataset.lv; $$('[data-lv]').forEach((x) => x.classList.toggle('on', x === b)); fill(); });
-    fill();
-    $('#f').onsubmit = (e) => {
-      e.preventDefault();
-      const f = e.target; const v = (n) => f.elements[n].value.trim();
-      if (!v('name')) return ($('#e').textContent = '이름을 입력하세요.');
-      if (!/^01\d{8,9}$/.test(v('phone'))) return ($('#e').textContent = '휴대폰 번호를 숫자만 정확히 입력하세요.');
-      if (!v('birth')) return ($('#e').textContent = '생년월일을 입력하세요.');
-      if (!v('schoolId')) return ($('#e').textContent = '학교를 선택하세요.');
-      if (!v('grade')) return ($('#e').textContent = '학년을 선택하세요.');
-      $('#e').textContent = '';
-      busy($('button[type=submit]', f), async () => { await M.updateProfile(me.id, { name: v('name'), phone: v('phone'), birth: v('birth'), schoolId: v('schoolId'), grade: v('grade') });
-      toast('저장했어요.'); pageProfile(); }, (msg) => { $('#e').textContent = msg; });
-    };
+      <div class="page-h"><div class="grow"><h1>내 정보</h1></div><a class="btn btn-outline btn-sm" href="#/main">← 대시보드로</a></div>
+      <div class="card" style="max-width:500px;margin:0 auto">
+        ${row('아이디', me.loginId)}${row('이름', me.name)}${row('학교', Store.school(me.schoolId).name)}${row('학년', me.grade ? me.grade + '학년' : '-')}
+        <p class="hint" style="margin-bottom:14px">잘못된 정보가 있으면 담임선생님에게 말씀해 주세요.</p>
+        <button class="btn btn-grad btn-block" type="button" id="pw">비밀번호 변경</button>
+      </div>`);
+    $('#pw').onclick = () => UI.passwordModal(M.changePassword);
   }
-
 
   // ---------------------------------------------------------------- 라우팅
   const run = UI.router({
     login: pageLogin,
-    signup: pageSignup,
+    first: () => { const me = M.me(); if (!me || !me.mustChange) return go('main'); UI.firstLogin(esc(me.name), M.firstPassword, () => go('main'), async () => { await M.logout(); go('login'); }); },
     main: pageMain,
     study: pageStudy,
     'subject/:code': pageSubject,

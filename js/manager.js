@@ -14,9 +14,10 @@
   const MENU = [
     { key: 'dashboard', label: '대시보드', ico: '◉' },
     { key: 'city', label: '지자체 관리', ico: '▦', items: [['schooloverview', '학교 현황'], ['cityadmin', '지자체 등록·상태'], ['citycontract', '포인트·계약']] },
+    { key: 'accounts', label: '계정 발급', ico: '✎', items: [['invites', '학교 초대 코드'], ['teachers', '선생님'], ['limits', '이용 한도']] },
     { key: 'stats', label: '통계', ico: '▥', items: [['citystats', '지자체별 통계'], ['schoolstats', '학교별 통계'], ['studentstats', '학생별 통계'], ['learningstats', '학습 통계']] },
     { key: 'curriculum', label: '교육과정 관리', ico: '▤', items: [['curriculumunit', '단원 관리']] },
-    { key: 'system', label: '시스템 설정', ico: '⚙', items: [['systemsettings', 'AI 포인트 단가'], ['aimodelsetting', 'AI 모델 관리'], ['signupcode', '가입 코드']] },
+    { key: 'system', label: '시스템 설정', ico: '⚙', items: [['systemsettings', 'AI 포인트 단가'], ['aimodelsetting', 'AI 모델 관리']] },
   ];
   const LEVEL_EN = { elementary: 'elementary', middle: 'middle', high: 'high' };
 
@@ -494,26 +495,102 @@
     };
   }
 
-  // ---------------------------------------------------------------- 가입 코드
-  function pageSignupCode() {
-    shell('signupcode', '시스템 설정', '가입 코드', `
-      <form class="card" id="f" novalidate><div class="card-h"><h3>현재 가입 코드</h3></div><div class="card-b">
-        <div class="field"><label for="code">영문/숫자 6~20자</label><input class="input" id="code" maxlength="20" autocomplete="off" placeholder="불러오는 중..." disabled><span class="hint">바꾸면 이전 코드로는 가입할 수 없어요.</span></div>
-        <div class="err" id="e"></div>
-        <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn btn-outline" type="button" id="new">무작위 코드 만들기</button><button class="btn btn-primary" type="submit">저장</button></div>
-      </div></form>`);
-    const inp = $('#code'), err = (msg) => { const el = $('#e'); if (el) el.textContent = msg; };
-    A.signupCode().then((c) => { inp.value = c; inp.disabled = false; }).catch((e) => err(e.message));
-    $('#new').onclick = () => {
-      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 헷갈리는 I·O·0·1 제외
-      inp.value = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => chars[b % 32]).join('');
+  // ---------------------------------------------------------------- 학교 초대 코드
+  const prettyCode = (c) => `${c.slice(0, 5)}-${c.slice(5)}`;
+  function pageInvites() {
+    shell('invites', '계정 발급', '학교 초대 코드', `
+      <div class="card"><div class="card-h"><h3>학교 초대 코드</h3><input class="input search" id="q" placeholder="지자체/학교명 검색"></div><div id="t"></div></div>`);
+    table($('#t'), [
+      { key: 'cityName', label: '지자체', sort: (r) => r.cityName },
+      { key: 'name', label: '학교', sort: (r) => r.school.name, render: (r) => esc(r.school.name) },
+      { key: 'code', label: '초대 코드', render: (r) => `<b style="font-family:Consolas,monospace;letter-spacing:.5px">${prettyCode(r.code)}</b>` },
+      { key: 'teachers', label: '선생님', sort: (r) => r.teachers, render: (r) => `${r.teachers} / ${r.teacherLimit}명` },
+      { key: 'active', label: '상태', render: (r) => !r.contractOk ? '<span class="badge red">계약 없음</span>' : r.active ? '<span class="badge green">등록 가능</span>' : '<span class="badge gray">등록 닫힘</span>' },
+      { key: 'act', label: '', render: (r) => `<button class="btn btn-soft btn-sm" data-cp="${r.schoolId}">안내문 복사</button> <button class="btn btn-outline btn-sm" data-ed="${r.schoolId}">관리</button>` },
+    ], A.inviteRows(), {
+      search: $('#q'), searchText: (r) => r.cityName + r.school.name,
+      onDraw: (el) => {
+        $$('[data-cp]', el).forEach((b) => b.onclick = () => copyInvite(Number(b.dataset.cp)));
+        $$('[data-ed]', el).forEach((b) => b.onclick = () => openInvite(Number(b.dataset.ed)));
+      },
+    });
+  }
+  const inviteOf = (id) => A.inviteRows().find((r) => r.schoolId === id);
+  async function copyInvite(id) {
+    const r = inviteOf(id);
+    const url = new URL('teacher.html#/join', location.href).href;
+    const text = `[${r.school.name}] AI 학습 지원 선생님 등록 안내\n\n1. ${url} 에 접속합니다.\n2. 초대 코드 ${prettyCode(r.code)} 를 입력하고 등록합니다.\n3. 학생 추가를 눌러 우리 반 학생 이름을 넣으면 아이디가 만들어집니다.\n\n초대 코드는 선생님께만 전달해 주세요.`;
+    try { await navigator.clipboard.writeText(text); toast('안내문을 복사했어요. 학교에 보내 주세요.'); } catch (e) { toast('복사하지 못했어요.', true); }
+  }
+  function openInvite(id) {
+    const r = inviteOf(id);
+    const m = modal(`<div class="modal-h"><h3>${esc(r.school.name)}</h3><button class="btn-icon" data-close>✕</button></div>
+      <form data-f novalidate style="display:contents"><div class="modal-b">
+        <div class="field"><label>초대 코드</label><div style="display:flex;gap:8px"><input class="input" value="${prettyCode(r.code)}" readonly><button class="btn btn-outline" type="button" data-new style="white-space:nowrap">새 코드</button></div></div>
+        <div class="field"><label>등록할 수 있는 선생님 수</label><input class="input" type="number" min="1" max="1000" step="1" name="n" value="${r.teacherLimit}"></div>
+        <label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" name="on" ${r.active ? 'checked' : ''}> 새 선생님 등록 받기</label>
+        <div class="err" data-e></div></div>
+      <div class="modal-f"><button class="btn btn-outline" type="button" data-close>취소</button><button class="btn btn-primary" type="submit">저장</button></div></form>`);
+    $('[data-new]', m.el).onclick = async (e) => {
+      const b = e.currentTarget;
+      if (!await confirmBox('새 코드로 바꾸기', '이전 코드로는 더 이상 등록할 수 없어요. 이미 등록한 선생님은 그대로 쓸 수 있어요.', '바꾸기')) return;
+      busy(b, async () => { await A.renewInvite(id); m.close(); toast('새 코드로 바꿨어요.'); pageInvites(); });
     };
+    $('[data-f]', m.el).onsubmit = (e) => {
+      e.preventDefault(); const f = e.target, n = Number(f.n.value);
+      if (!Number.isInteger(n) || n < 1 || n > 1000) return ($('[data-e]', m.el).textContent = '선생님 수는 1~1000 사이로 입력하세요.');
+      busy($('[type=submit]', f), async () => { await A.saveInvite(id, { teacherLimit: n, active: f.on.checked }); m.close(); toast('저장했어요.'); pageInvites(); });
+    };
+  }
+
+  // ---------------------------------------------------------------- 선생님
+  function pageTeachers() {
+    shell('teachers', '계정 발급', '선생님', `
+      <div class="card"><div class="card-h"><h3>등록된 선생님</h3><input class="input search" id="q" placeholder="이름/학교 검색"></div><div id="t"></div></div>`);
+    const draw = () => table($('#t'), [
+      { key: 'name', label: '이름', sort: (t) => t.name, render: (t) => `${esc(t.name)} <small style="color:var(--text-3)">(${esc(t.loginId)})</small>` },
+      { key: 'school', label: '학교', sort: (t) => t.school.name, render: (t) => esc(t.school.name) },
+      { key: 'cls', label: '반', render: (t) => `${t.grade}학년 ${esc(t.className)}반` },
+      { key: 'students', label: '학생', sort: (t) => t.students, render: (t) => `${t.students}명` },
+      { key: 'joined', label: '등록일', sort: (t) => t.joinedAt, render: (t) => fmtDate(t.joinedAt) },
+      { key: 'active', label: '상태', render: (t) => t.active ? '<span class="badge green">사용 중</span>' : '<span class="badge red">정지</span>' },
+      { key: 'act', label: '', render: (t) => `<button class="btn btn-outline btn-sm" data-pw="${t.id}">비밀번호 초기화</button> <button class="btn btn-outline btn-sm" data-tg="${t.id}">${t.active ? '정지' : '정지 해제'}</button>` },
+    ], A.teacherRows(), {
+      search: $('#q'), searchText: (t) => t.name + t.loginId + t.school.name, empty: '아직 등록한 선생님이 없습니다.',
+      onDraw: (el) => {
+        $$('[data-tg]', el).forEach((b) => b.onclick = async () => {
+          const t = A.teacherRows().find((x) => x.id === b.dataset.tg);
+          if (t.active && !await confirmBox('선생님 정지', `${esc(t.name)} 선생님과 그 반 학생 ${t.students}명이 AI를 쓸 수 없게 돼요.`, '정지', true)) return;
+          busy(b, async () => { await A.setTeacherActive(t.id, !t.active); toast(t.active ? '정지했어요.' : '정지를 풀었어요.'); draw(); });
+        });
+        $$('[data-pw]', el).forEach((b) => b.onclick = async () => {
+          if (!await confirmBox('비밀번호 초기화', '지금 비밀번호는 쓸 수 없게 되고 임시 비밀번호가 만들어져요.', '초기화')) return;
+          busy(b, async () => {
+            const r = await A.resetPassword(b.dataset.pw);
+            modal(`<div class="modal-h"><h3>${esc(r.name)} 선생님</h3></div><div class="modal-b"><p style="margin-bottom:12px">임시 비밀번호는 지금만 볼 수 있어요.</p>
+              <div class="field"><label>아이디</label><input class="input" value="${esc(r.loginId)}" readonly></div><div class="field"><label>임시 비밀번호</label><input class="input" value="${esc(r.pw)}" readonly></div></div>
+              <div class="modal-f"><button class="btn btn-primary" data-close>닫기</button></div>`, { locked: true });
+          });
+        });
+      },
+    });
+    draw();
+  }
+
+  // ---------------------------------------------------------------- 이용 한도
+  function pageLimits() {
+    const l = A.limits();
+    shell('limits', '계정 발급', '이용 한도', `
+      <form class="card" id="f" novalidate style="max-width:520px"><div class="card-h"><h3>이용 한도</h3></div><div class="card-b">
+        <div class="field"><label for="d">학생 한 명이 하루에 쓸 수 있는 AI 횟수</label><input class="input" id="d" type="number" min="1" max="10000" step="1" value="${l.daily}"></div>
+        <div class="field"><label for="p">선생님 한 명이 등록할 수 있는 학생 수</label><input class="input" id="p" type="number" min="1" max="500" step="1" value="${l.perTeacher}"></div>
+        <div class="err" id="e"></div><button class="btn btn-primary btn-block" type="submit">저장</button></div></form>`);
     $('#f').onsubmit = (e) => {
-      e.preventDefault(); err('');
-      if (inp.disabled) return;
-      const code = inp.value.trim().toUpperCase();
-      if (!/^[A-Z0-9]{6,20}$/.test(code)) return err('영문/숫자 6~20자로 입력하세요.');
-      busy($('#f .btn-primary'), async () => { inp.value = await A.saveSignupCode(code); toast('가입 코드를 저장했어요.'); }, err);
+      e.preventDefault();
+      const daily = Number($('#d').value), perTeacher = Number($('#p').value), ok = (n, max) => Number.isInteger(n) && n >= 1 && n <= max;
+      $('#e').textContent = !ok(daily, 10000) ? '하루 횟수는 1~10000 사이로 입력하세요.' : !ok(perTeacher, 500) ? '학생 수는 1~500 사이로 입력하세요.' : '';
+      if ($('#e').textContent) return;
+      busy($('#f .btn-primary'), async () => { await A.saveLimits({ daily, perTeacher }); toast('저장했어요.'); }, (msg) => { $('#e').textContent = msg; });
     };
   }
 
@@ -533,7 +610,9 @@
     curriculumunit: guard(pageUnits),
     systemsettings: guard(pagePrices),
     aimodelsetting: guard(pageModels),
-    signupcode: guard(pageSignupCode),
+    invites: guard(pageInvites),
+    teachers: guard(pageTeachers),
+    limits: guard(pageLimits),
   }, () => go(A.me() ? 'dashboard' : 'login'), () => Store.sync());
   route0();
 })();

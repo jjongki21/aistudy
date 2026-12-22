@@ -138,6 +138,29 @@
     };
   }
 
+  /** 첫 로그인 화면 (학생·선생님 공용) */
+  function firstLogin(name, change, done, logout) {
+    document.getElementById('app').innerHTML = `
+      <div class="auth"><form class="auth-card" id="f" novalidate>
+        <h1>${name}님, 반가워요</h1>
+        <p class="sub">앞으로 사용할 비밀번호를 정해 주세요</p>
+        <div class="field"><label for="n1">새 비밀번호</label><input class="input" type="password" id="n1" placeholder="영문과 숫자를 섞어 8자 이상" autocomplete="new-password"></div>
+        <div class="field"><label for="n2">한 번 더 입력</label><input class="input" type="password" id="n2" autocomplete="new-password"></div>
+        <div class="err" id="e"></div>
+        <button class="btn btn-grad btn-block" type="submit">시작하기</button>
+        <p class="foot" style="margin-top:16px"><a href="#" id="out">로그아웃</a></p>
+      </form></div>`;
+    const err = (msg) => { $('#e').textContent = msg; };
+    $('#out').onclick = (e) => { e.preventDefault(); logout(); };
+    $('#f').onsubmit = (e) => {
+      e.preventDefault();
+      const a = $('#n1').value, b = $('#n2').value;
+      err(checkPw(a) || (a !== b ? '두 비밀번호가 서로 달라요.' : ''));
+      if ($('#e').textContent) return;
+      busy($('#f button[type=submit]'), async () => { await change(a); toast('비밀번호를 저장했어요.'); done(); }, err);
+    };
+  }
+
   function readFileAsDataURL(file) {
     return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
   }
@@ -156,5 +179,5 @@
     });
   }
 
-  global.UI = { VERSION, $, $$, toast, modal, confirmBox, router, go, busy, readFileAsDataURL, shrinkImage, checkPw, passwordModal };
+  global.UI = { VERSION, $, $$, toast, modal, confirmBox, router, go, busy, readFileAsDataURL, shrinkImage, checkPw, passwordModal, firstLogin };
 })(window);
