@@ -145,7 +145,10 @@
       ]);
       if (me && me.is_active) {
         nextMe = uid;
-        next.students = [toStudent(me)]; next.records = records.map(toRecord);
+        next.students = [toStudent(me)];
+        // 열려 있는 풀이 창이 보고 있는 기록에 그대로 덮어쓴다. 새로 만들면 창에는 예전 내용이 남는다
+        const open = new Map(db.records.map((r) => [r.id, r]));
+        next.records = records.map((row) => Object.assign(open.get(row.id) || {}, toRecord(row)));
         next.usage = usage.map(toUsage); next.wrongnotes = notes.map(toNote); next.folders = folders.map((f) => f.name); next.homeworks = homeworks.map(toHomework);
         const byId = new Map(next.records.map((r) => [r.id, r]));
         similar.forEach((s) => { const r = byId.get(s.record_id); if (r) r.similar.push(toSimilar(s)); });
@@ -330,7 +333,7 @@
     /** 풀이를 다시 만들어 같은 기록에 바꿔 넣는다 */
     async redoSolution(recordId) {
       const n = toRecord(await ai('redo', { recordId })), r = Member.record(recordId);
-      return Object.assign(r, { subject: n.subject, question: n.question, steps: n.steps, answer: n.answer, redoLeft: n.redoLeft });
+      return Object.assign(r, { subject: n.subject, question: n.question, steps: n.steps, answer: n.answer, redoLeft: n.redoLeft, correct: n.correct });
     },
     async chatHistory(recordId) {
       const rows = await all(() => sb.from('chat_messages').select('*').eq('record_id', recordId).order('id'));
