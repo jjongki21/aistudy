@@ -15,7 +15,7 @@
   // ---------------------------------------------------------------- 선생님 등록
   function pageJoin() {
     if (T.me()) return go('class');
-    const card = (inner) => { app.innerHTML = `<div class="auth"><form class="auth-card" id="f" novalidate><div class="brand"><span class="logo">🤖</span>AI 학습 지원</div>${inner}<p class="foot" style="margin-top:16px"><a href="index.html#/login">로그인으로 돌아가기</a></p></form></div>`; };
+    const card = (inner) => { app.innerHTML = `<div class="auth"><form class="auth-card" id="f" novalidate><div class="brand"><span class="logo">🤖</span>AI 학습 지원</div>${inner}<p class="foot" style="margin-top:16px"><a href="index.html#/login">로그인으로 돌아가기</a></p></form>${UI.COPYRIGHT}</div>`; };
     const err = (msg) => { $('#e').textContent = msg; };
     const stepCode = () => {
       card(`<h1>선생님 등록</h1><p class="sub">학교에서 받은 초대 코드를 입력하세요</p>
@@ -74,7 +74,8 @@
           <button class="ritem" type="button" data-st="${s.id}"><span class="rtxt"><b>${esc(s.name)}</b><small>${esc(s.loginId)} · ${s.lastLogin ? daysAgo(s.lastLogin) + ' 접속' : '아직 접속 안 함'}</small></span>
             ${s.active ? '' : '<span class="badge red">정지</span>'}<span class="ago">이번 달 ${s.monthCount}회</span></button>`).join('')
           : '<div class="empty">학생 추가를 눌러 이름을 넣으면<br>아이디와 비밀번호가 만들어져요.</div>'}</div>
-      </main>`;
+      </main>
+      <footer class="footer" style="max-width:760px">${UI.COPYRIGHT}</footer>`;
     const dd = $('#me');
     $('button', dd).onclick = (e) => { e.stopPropagation(); dd.classList.toggle('open'); };
     $('[data-act="edit"]').onclick = openEdit;

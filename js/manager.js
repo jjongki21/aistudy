@@ -44,7 +44,7 @@
           </header>
           <div class="ptitle"><h2>${section}</h2><div class="crumb">Home › <b>${title}</b></div></div>
           <div class="content">${inner}</div>
-          <footer class="foot">${new Date().getFullYear()} © AI 학습인지</footer>
+          <footer class="foot">${UI.COPYRIGHT}</footer>
         </div>
       </div>`;
     $$('.side .grp>button').forEach((b) => b.onclick = () => b.parentElement.classList.toggle('open'));
@@ -155,7 +155,7 @@
       <div class="field"><label>비밀번호</label><input class="input" id="pw" type="password" autocomplete="current-password"></div>
       <div class="err" id="e"></div>
       <button class="btn btn-primary btn-block">로그인</button>
-      </form></div>`;
+      </form>${UI.COPYRIGHT}</div>`;
     $('#f').onsubmit = (e) => { e.preventDefault(); $('#e').textContent = ''; busy($('#f button'), async () => { await A.login($('#id').value.trim(), $('#pw').value); go('dashboard'); }, (msg) => { $('#e').textContent = msg; }); };
   }
 

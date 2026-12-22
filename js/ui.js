@@ -165,7 +165,7 @@
         <div class="err" id="e"></div>
         <button class="btn btn-grad btn-block" type="submit">시작하기</button>
         <p class="foot" style="margin-top:16px"><a href="#" id="out">로그아웃</a></p>
-      </form></div>`;
+      </form>${COPYRIGHT}</div>`;
     const err = (msg) => { $('#e').textContent = msg; };
     $('#out').onclick = (e) => { e.preventDefault(); logout(); };
     $('#f').onsubmit = (e) => {
@@ -213,5 +213,8 @@
   /** 왼쪽 위 로고: 지자체 로고가 있으면 그것을, 없으면 앱 로고를 보여준다 */
   const brandLogo = (city) => city && city.logo ? `<img class="city-logo" src="${Store.util.esc(city.logo)}" alt="${Store.util.esc(city.name)}">` : '<span class="logo">🤖</span>';
 
-  global.UI = { readLogo, brandLogo, VERSION, $, $$, toast, modal, confirmBox, router, go, busy, readFileAsDataURL, shrinkImage, checkPw, passwordModal, firstLogin, copyText };
+  /** 모든 화면 하단의 회사 로고와 저작권 문구 */
+  const COPYRIGHT = `<div class="copyright"><img src="img/uri.png" alt="URI" width="567" height="183"><span>© ${new Date().getFullYear()} URI Co., Ltd. All rights reserved.</span></div>`;
+
+  global.UI = { COPYRIGHT, readLogo, brandLogo, VERSION, $, $$, toast, modal, confirmBox, router, go, busy, readFileAsDataURL, shrinkImage, checkPw, passwordModal, firstLogin, copyText };
 })(window);

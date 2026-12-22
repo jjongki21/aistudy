@@ -106,3 +106,7 @@ ul{margin:0;padding:0;list-style:none}
 /* 수식: 글자보다 살짝 크게, 긴 수식은 옆으로 밀어서 본다 */
 .katex{font-size:1.12em}
 .katex-display{margin:8px 0;overflow-x:auto;overflow-y:hidden;padding:2px 0}
+.copyright{display:flex;align-items:center;gap:10px;font-size:11.5px;color:inherit}
+.copyright img{height:24px;width:auto;flex:none}
+.auth,.m-auth{flex-direction:column;gap:18px}
+.auth>.copyright,.m-auth>.copyright{color:#fff}

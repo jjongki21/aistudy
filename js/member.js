@@ -61,7 +61,7 @@
         </div>
       </header>
       <main class="page">${inner}</main>
-      <footer class="footer"><span>${esc(sc.name)} AI 학습 지원 시스템</span></footer>`;
+      <footer class="footer"><span>${esc(sc.name)} AI 학습 지원 시스템</span>${UI.COPYRIGHT}</footer>`;
 
     $$('[data-dd]').forEach((dd) => {
       $('button', dd).addEventListener('click', (e) => { e.stopPropagation(); const o = dd.classList.contains('open'); closeMenus(); if (!o) dd.classList.add('open'); });
@@ -102,7 +102,7 @@
         <button class="btn btn-grad btn-block" type="submit">로그인</button>
         <p class="foot" style="margin-top:18px">아이디와 비밀번호는 담임선생님이 나눠 드려요</p>
         <p class="foot" style="margin-top:6px"><a href="teacher.html#/join">선생님 등록하기</a></p>
-      </form></div>`;
+      </form>${UI.COPYRIGHT}</div>`;
     $('#f').onsubmit = (e) => {
       e.preventDefault();
       $('#e').textContent = '';
