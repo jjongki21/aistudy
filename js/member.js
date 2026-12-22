@@ -59,7 +59,7 @@
         </div>
       </header>
       <main class="page">${inner}</main>
-      <footer class="footer"><span>${esc(sc.name)} AI 학습 지원 시스템</span><span>버전 ${UI.VERSION}</span></footer>`;
+      <footer class="footer"><span>${esc(sc.name)} AI 학습 지원 시스템</span></footer>`;
 
     $$('[data-dd]').forEach((dd) => {
       $('button', dd).addEventListener('click', (e) => { e.stopPropagation(); const o = dd.classList.contains('open'); closeMenus(); if (!o) dd.classList.add('open'); });
@@ -100,7 +100,6 @@
         <button class="btn btn-grad btn-block" type="submit">로그인</button>
         <div class="or">또는</div>
         <p class="foot">아직 계정이 없으신가요? <a href="#/signup">회원가입</a></p>
-        <p class="foot"><small>버전 ${UI.VERSION}</small></p>
       </form></div>`;
     $('#f').onsubmit = (e) => {
       e.preventDefault();
