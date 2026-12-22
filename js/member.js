@@ -66,7 +66,7 @@
     $$('[data-dd]').forEach((dd) => {
       $('button', dd).addEventListener('click', (e) => { e.stopPropagation(); const o = dd.classList.contains('open'); closeMenus(); if (!o) dd.classList.add('open'); });
     });
-    $('[data-act="pw"]').onclick = () => UI.passwordModal(M.changePassword);
+    $('[data-act="pw"]').onclick = () => UI.passwordModal(M.changePassword, true);
     $('[data-act="logout"]').onclick = async () => { await M.logout(); go('login'); };
     $('[data-act="menu"]').onclick = (e) => { e.stopPropagation(); const n = $('.mobile-nav'), show = n.hidden; closeMenus(); n.hidden = !show; };
   }
@@ -595,13 +595,13 @@
         <p class="hint" style="margin-bottom:14px">잘못된 정보가 있으면 담임선생님에게 말씀해 주세요.</p>
         <button class="btn btn-grad btn-block" type="button" id="pw">비밀번호 변경</button>
       </div>`);
-    $('#pw').onclick = () => UI.passwordModal(M.changePassword);
+    $('#pw').onclick = () => UI.passwordModal(M.changePassword, true);
   }
 
   // ---------------------------------------------------------------- 라우팅
   const run = UI.router({
     login: pageLogin,
-    first: () => { const me = M.me(); if (!me || !me.mustChange) return go('main'); UI.firstLogin(esc(me.name), M.firstPassword, () => go('main'), async () => { await M.logout(); go('login'); }); },
+    first: () => { const me = M.me(); if (!me || !me.mustChange) return go('main'); UI.firstLogin(esc(me.name), M.firstPassword, () => go('main'), async () => { await M.logout(); go('login'); }, true); },
     main: pageMain,
     study: pageStudy,
     'subject/:code': pageSubject,

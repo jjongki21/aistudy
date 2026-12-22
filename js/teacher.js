@@ -69,6 +69,7 @@
         <div class="page-h"><div class="grow"><h1>${me.grade}학년 ${esc(me.className)}반</h1><p>학생 ${list.length}명</p></div>
           <button class="btn btn-primary" type="button" id="add">학생 추가</button></div>
         ${free.length ? `<button class="btn btn-outline btn-block" type="button" id="claim" style="margin-bottom:14px">담임이 없는 우리 학교 학생 ${free.length}명 데려오기</button>` : ''}
+        ${list.length ? '<button class="btn btn-outline btn-block" type="button" id="slips" style="margin-bottom:14px">우리 반 아이디·비밀번호 보기</button>' : ''}
         <div class="card" style="padding:8px 16px">${list.length ? list.map((s) => `
           <button class="ritem" type="button" data-st="${s.id}"><span class="rtxt"><b>${esc(s.name)}</b><small>${esc(s.loginId)} · ${s.lastLogin ? daysAgo(s.lastLogin) + ' 접속' : '아직 접속 안 함'}</small></span>
             ${s.active ? '' : '<span class="badge red">정지</span>'}<span class="ago">이번 달 ${s.monthCount}회</span></button>`).join('')
@@ -80,6 +81,7 @@
     $('[data-act="pw"]').onclick = () => UI.passwordModal(T.changePassword);
     $('[data-act="out"]').onclick = async () => { await T.logout(); toLogin(); };
     $('#add').onclick = openAdd;
+    if ($('#slips')) $('#slips').onclick = (e) => busy(e.currentTarget, async () => openSlips(await T.passwords()));
     if ($('#claim')) $('#claim').onclick = openClaim;
     $$('[data-st]').forEach((b) => b.onclick = () => openStudent(list.find((s) => s.id === b.dataset.st)));
   }
@@ -111,19 +113,18 @@
     };
   }
 
-  /** 아이디 쪽지. 임시 비밀번호는 여기서만 볼 수 있어서 바깥을 눌러도 닫히지 않게 한다 */
+  /** 아이디 쪽지. pw 가 없으면 보관된 비밀번호가 없는 학생이다 */
   function openSlips(list, failed, reason) {
     const site = location.origin + location.pathname.replace(/teacher\.html$/, '');
-    const slips = list.map((s) => `<div class="slip"><b>${esc(s.name)}</b><span>아이디 <strong>${esc(s.loginId)}</strong></span><span>비밀번호 <strong>${esc(s.pw)}</strong></span><small>${esc(site)}</small></div>`).join('');
-    const m = modal(`<div class="modal-h"><h3>${list.length > 1 ? `${list.length}명의 아이디` : '아이디와 새 비밀번호'}</h3></div>
-      <div class="modal-b"><p style="margin-bottom:12px">비밀번호는 지금만 볼 수 있어요. 인쇄하거나 복사해 두세요.</p>
-        ${failed && failed.length ? `<p class="err" style="margin-bottom:12px">만들지 못한 학생: ${esc(failed.join(', '))}${reason ? `<br>${esc(reason)}` : ''}</p>` : ''}
+    const slips = list.map((s) => `<div class="slip"><b>${esc(s.name)}</b><span>아이디 <strong>${esc(s.loginId)}</strong></span><span>비밀번호 ${s.pw ? `<strong>${esc(s.pw)}</strong>` : '새로 만들어야 볼 수 있어요'}</span><small>${esc(site)}</small></div>`).join('');
+    const m = modal(`<div class="modal-h"><h3>${list.length > 1 ? `${list.length}명의 아이디와 비밀번호` : '아이디와 비밀번호'}</h3><button class="btn-icon" type="button" data-close aria-label="닫기">✕</button></div>
+      <div class="modal-b">${failed && failed.length ? `<p class="err" style="margin-bottom:12px">만들지 못한 학생: ${esc(failed.join(', '))}${reason ? `<br>${esc(reason)}` : ''}</p>` : ''}
         <div class="slips">${slips}</div></div>
       <div class="modal-f"><button class="btn btn-outline" type="button" data-close>닫기</button><button class="btn btn-outline" type="button" data-copy>복사</button><button class="btn btn-primary" type="button" data-print>인쇄</button></div>`,
-    { locked: true, size: 'lg' });
+    { size: 'lg' });
     $('[data-copy]', m.el).onclick = async () => {
-      const text = `${site}\n` + list.map((s) => `${s.name}\t${s.loginId}\t${s.pw}`).join('\n');
-      try { await navigator.clipboard.writeText(text); toast('복사했어요.'); } catch (e) { toast('복사하지 못했어요. 인쇄를 이용해 주세요.', true); }
+      const text = `${site}\n` + list.map((s) => `${s.name}\t${s.loginId}\t${s.pw || '-'}`).join('\n');
+      if (await UI.copyText(text)) toast('복사했어요.');
     };
     $('[data-print]', m.el).onclick = () => {
       const p = document.createElement('div');
@@ -137,9 +138,11 @@
   function openStudent(s) {
     const m = modal(`${head(esc(s.name))}<div class="modal-b" style="display:grid;gap:10px">
       <p style="color:var(--text-2)">아이디 <b>${esc(s.loginId)}</b> · 이번 달 ${s.monthCount}회 사용</p>
+      <button class="btn btn-primary" type="button" data-see>비밀번호 보기</button>
       <button class="btn btn-outline" type="button" data-pw>비밀번호 새로 만들기</button>
       <button class="btn btn-outline" type="button" data-on>${s.active ? '사용 정지' : '다시 사용하게 하기'}</button>
       <button class="btn btn-danger" type="button" data-out>우리 반에서 내보내기</button></div>`);
+    $('[data-see]', m.el).onclick = (e) => busy(e.currentTarget, async () => { const r = (await T.passwords()).filter((x) => x.id === s.id); m.close(); openSlips(r); });
     $('[data-pw]', m.el).onclick = async (e) => {
       const b = e.currentTarget;
       if (!await confirmBox('비밀번호 새로 만들기', `${esc(s.name)} 학생의 지금 비밀번호는 쓸 수 없게 돼요.`, '새로 만들기')) return;

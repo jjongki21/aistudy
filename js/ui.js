@@ -120,10 +120,26 @@
     if (kinds < 2) return '영문/숫자/특수문자 중 2종류 이상 조합해 주세요.';
     return '';
   }
-  /** 비밀번호 변경 창 (학생·관리자 공용). change(현재, 새 비밀번호) */
-  function passwordModal(change) {
+  /** 복사. 권한이 필요 없는 방식을 먼저 쓰고, 다 막혀 있으면 직접 복사할 수 있게 글을 띄운다. 복사했으면 true */
+  async function copyText(text) {
+    const t = document.createElement('textarea');
+    t.value = text; t.readOnly = true; t.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+    document.body.appendChild(t); t.select(); t.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { /* 아래 방법으로 */ }
+    t.remove();
+    if (!ok) try { await navigator.clipboard.writeText(text); ok = true; } catch (e) { /* 아래 방법으로 */ }
+    if (ok) return true;
+    const m = modal('<div class="modal-h"><h3>길게 눌러 복사하세요</h3><button class="btn-icon" type="button" data-close>✕</button></div><div class="modal-b"><textarea class="textarea" rows="10" readonly></textarea></div>');
+    const box = $('textarea', m.el); box.value = text; box.focus(); box.select();
+    return false;
+  }
+
+  const TEACHER_SEES = '담임선생님이 볼 수 있으니, 다른 곳에서 쓰는 비밀번호는 쓰지 마세요.';
+  /** 비밀번호 변경 창. change(현재, 새 비밀번호), student: 담임선생님이 볼 수 있다고 알린다 */
+  function passwordModal(change, student) {
     const m = modal(`<div class="modal-h"><h3>비밀번호 변경</h3><button class="btn-icon" data-close>✕</button></div>
-      <form class="modal-b" data-f novalidate><p class="hint" style="margin-bottom:14px">변경하면 다른 기기에서는 로그아웃돼요.</p>
+      <form class="modal-b" data-f novalidate><p class="hint" style="margin-bottom:14px">${student ? TEACHER_SEES : '변경하면 다른 기기에서는 로그아웃돼요.'}</p>
         <div class="field"><label>현재 비밀번호</label><input class="input" type="password" name="cur" autocomplete="current-password"></div>
         <div class="field"><label>새 비밀번호</label><input class="input" type="password" name="n1" placeholder="8자 이상, 영문/숫자/특수문자 중 2종류 이상" autocomplete="new-password"></div>
         <div class="field"><label>새 비밀번호 확인</label><input class="input" type="password" name="n2" autocomplete="new-password"></div>
@@ -139,12 +155,12 @@
   }
 
   /** 첫 로그인 화면 (학생·선생님 공용) */
-  function firstLogin(name, change, done, logout) {
+  function firstLogin(name, change, done, logout, student) {
     document.getElementById('app').innerHTML = `
       <div class="auth"><form class="auth-card" id="f" novalidate>
         <h1>${name}님, 반가워요</h1>
         <p class="sub">앞으로 사용할 비밀번호를 정해 주세요</p>
-        <div class="field"><label for="n1">새 비밀번호</label><input class="input" type="password" id="n1" placeholder="영문과 숫자를 섞어 8자 이상" autocomplete="new-password"></div>
+        <div class="field"><label for="n1">새 비밀번호</label><input class="input" type="password" id="n1" placeholder="영문과 숫자를 섞어 8자 이상" autocomplete="new-password">${student ? `<span class="hint">${TEACHER_SEES}</span>` : ''}</div>
         <div class="field"><label for="n2">한 번 더 입력</label><input class="input" type="password" id="n2" autocomplete="new-password"></div>
         <div class="err" id="e"></div>
         <button class="btn btn-grad btn-block" type="submit">시작하기</button>
@@ -179,5 +195,5 @@
     });
   }
 
-  global.UI = { VERSION, $, $$, toast, modal, confirmBox, router, go, busy, readFileAsDataURL, shrinkImage, checkPw, passwordModal, firstLogin };
+  global.UI = { VERSION, $, $$, toast, modal, confirmBox, router, go, busy, readFileAsDataURL, shrinkImage, checkPw, passwordModal, firstLogin, copyText };
 })(window);

@@ -217,13 +217,27 @@
     if (e2) throw new Error(e2.code === 'same_password' ? '현재와 다른 비밀번호를 입력하세요.' : '비밀번호를 변경하지 못했어요.');
     await sb.auth.signOut({ scope: 'others' }); // 예전 비밀번호로 로그인한 다른 기기를 끊는다
   }
-  /** 받은 임시 비밀번호로 처음 들어왔을 때: 새 비밀번호로 바꿔야 쓸 수 있다 */
+  /** 선생님이 받은 임시 비밀번호로 처음 들어왔을 때: 새 비밀번호로 바꿔야 쓸 수 있다 */
   async function firstPassword(next) {
     const { error } = await sb.auth.updateUser({ password: next });
     if (error) throw new Error(error.code === 'same_password' ? '받은 비밀번호와 다른 비밀번호를 입력하세요.' : '비밀번호를 저장하지 못했어요. 다시 로그인해 주세요.');
     await run(sb.rpc('finish_first_login'));
-    const me = meId ? student(meId) : teacher;
-    me.mustChange = false;
+    teacher.mustChange = false;
+  }
+  /** 학생용: 서버 함수가 바꾸고 보관한다. 바꾸면 로그인이 모두 풀리므로 새 비밀번호로 다시 로그인한다 */
+  async function saveStudentPassword(next) {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) throw new Error('다시 로그인해 주세요.');
+    await accounts('change_password', { pw: next });
+    const { error } = await sb.auth.signInWithPassword({ email: session.user.email, password: next });
+    if (error) { await signOut(); location.hash = '#/login'; throw new Error('비밀번호를 바꿨어요. 새 비밀번호로 로그인해 주세요.'); }
+  }
+  async function changeStudentPassword(cur, next) {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) throw new Error('다시 로그인해 주세요.');
+    const { error } = await sb.auth.signInWithPassword({ email: session.user.email, password: cur });
+    if (error) throw new Error(error.code === 'invalid_credentials' ? '현재 비밀번호가 일치하지 않아요.' : '비밀번호를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    await saveStudentPassword(next);
   }
   async function signOut() { await sb.auth.signOut({ scope: 'local' }); db = empty(); meId = null; manager = null; teacher = null; loadedAt = 0; }
 
@@ -256,7 +270,8 @@
     logout: signOut,
     me() { return meId ? student(meId) : null; },
     isTeacher() { return !!teacher; },
-    changePassword, firstPassword,
+    changePassword: changeStudentPassword,
+    async firstPassword(next) { await saveStudentPassword(next); student(meId).mustChange = false; },
     records(studentId, subject) {
       return db.records.filter((r) => r.studentId === studentId && (!subject || subject === 'all' || r.subject === subject))
         .sort((a, b) => b.createdAt - a.createdAt);
@@ -358,6 +373,8 @@
     /** → { created: [{ name, loginId, pw }], failed: [이름], reason } */
     async addStudents(names, consent) { const r = await accounts('create_students', { names, consent }); await sync(true); return r; },
     resetPassword(id) { return accounts('reset_password', { userId: id }); },
+    /** 우리 반 전체 → [{ id, name, loginId, pw(없으면 null) }] */
+    passwords() { return accounts('view_passwords'); },
     async setActive(id, active) { db.classList.find((s) => s.id === id).active = await run(sb.rpc('teacher_set_active', { p_id: id, p_active: active })); },
     async claim(ids) { const n = await run(sb.rpc('teacher_claim', { p_ids: ids })); await sync(true); return n; },
     async release(ids) { const n = await run(sb.rpc('teacher_release', { p_ids: ids })); await sync(true); return n; },

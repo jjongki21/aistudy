@@ -520,7 +520,7 @@
     const r = inviteOf(id);
     const url = new URL('teacher.html#/join', location.href).href;
     const text = `[${r.school.name}] AI 학습 지원 선생님 등록 안내\n\n1. ${url} 에 접속합니다.\n2. 초대 코드 ${prettyCode(r.code)} 를 입력하고 등록합니다.\n3. 학생 추가를 눌러 우리 반 학생 이름을 넣으면 아이디가 만들어집니다.\n\n초대 코드는 선생님께만 전달해 주세요.`;
-    try { await navigator.clipboard.writeText(text); toast('안내문을 복사했어요. 학교에 보내 주세요.'); } catch (e) { toast('복사하지 못했어요.', true); }
+    if (await UI.copyText(text)) toast('안내문을 복사했어요. 학교에 보내 주세요.');
   }
   function openInvite(id) {
     const r = inviteOf(id);
