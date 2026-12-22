@@ -78,8 +78,20 @@
       let list = opts.filter ? rows.filter(opts.filter) : rows.slice();
       if (q && opts.searchText) list = list.filter((r) => opts.searchText(r).toLowerCase().includes(q.toLowerCase()));
       if (sortKey) { const c = cols.find((x) => x.key === sortKey); list.sort((a, b) => { const va = c.sort(a), vb = c.sort(b); return (va > vb ? 1 : va < vb ? -1 : 0) * dir; }); }
-      el.querySelector('tbody').innerHTML = list.length ? list.map((r) => `<tr>${cols.map((c) => `<td class="${c.cls || ''}${c.key === 'name' ? ' t-name' : ''}" data-l="${c.label}">${c.render ? c.render(r) : esc(r[c.key])}</td>`).join('')}</tr>`).join('')
+      const row = (r) => `<tr>${cols.map((c) => `<td class="${c.cls || ''}${c.key === 'name' ? ' t-name' : ''}" data-l="${c.label}">${c.render ? c.render(r) : esc(r[c.key])}</td>`).join('')}</tr>`;
+      const g = opts.group;
+      let html;
+      if (g) {
+        const groups = {};
+        list.forEach((r) => (groups[g.name(r)] = groups[g.name(r)] || []).push(r));
+        html = Object.keys(groups).sort((a, b) => a.localeCompare(b)).map((k) => {
+          const open = g.isOpen(k, q);
+          return `<tr class="grp"><td colspan="${cols.length}"><button type="button" data-grp="${esc(k)}" aria-expanded="${open}"><b>${esc(k)}</b><span>${g.summary(groups[k])}</span></button></td></tr>${open ? groups[k].map(row).join('') : ''}`;
+        }).join('');
+      } else html = list.map(row).join('');
+      el.querySelector('tbody').innerHTML = list.length ? html
         : `<tr><td colspan="${cols.length}" class="empty">${opts.empty || '데이터가 없습니다.'}</td></tr>`;
+      if (g) $$('[data-grp]', el).forEach((b) => b.onclick = () => { g.toggle(b.dataset.grp); draw(); });
       fitTable(el);
       if (opts.onDraw) opts.onDraw(el, list.length);
     }
@@ -108,6 +120,19 @@
   }
   /** school: 행 → 학교, using: 행 → 이용 중인지 */
   const schoolFilter = (school, using) => (r) => (!sf.city || school(r).cityCode === sf.city) && (!sf.level || school(r).level === sf.level) && (!sf.use || using(r) === (sf.use === 'y'));
+  /** 학교를 지자체별로 묶는다. 평소에는 접어 두고, 검색하거나 조건을 고르면 결과가 보이게 펼친다 */
+  const flipped = new Set();
+  let flippedFor = '';
+  const cityGroup = (summary) => ({
+    name: (r) => r.cityName, summary,
+    isOpen(k, q) {
+      const cond = [sf.city, sf.level, sf.use, q].join('');
+      if (cond !== flippedFor) { flipped.clear(); flippedFor = cond; }
+      return flipped.has(k) !== !!cond;
+    },
+    toggle(k) { if (!flipped.delete(k)) flipped.add(k); },
+  });
+  const sum = (rows, key) => num(rows.reduce((n, r) => n + r[key], 0));
   function bindSchoolFilter(draw) {
     $$('[data-sf]').forEach((x) => x.onchange = () => { sf[x.dataset.sf] = x.value; draw(); });
     $('#q').addEventListener('input', (e) => { sf.q = e.target.value.trim(); });
@@ -166,7 +191,6 @@
     shell('schooloverview', '학교 현황', '전체 학교', `
       <div class="card"><div class="card-h"><h3>전체 지자체 학교 현황</h3><button class="btn btn-primary btn-sm" type="button" id="sync">학교 목록 불러오기</button></div>${schoolFilterBar()}<div id="t"></div></div>`);
     const draw = table($('#t'), [
-      { key: 'cityName', label: '지자체', sort: (r) => r.cityName },
       { key: 'name', label: '학교명', sort: (r) => r.name },
       { key: 'level', label: '학교급', sort: (r) => r.level, render: (r) => LEVEL_EN[r.level] },
       { key: 'region', label: '지역', sort: (r) => r.region },
@@ -177,6 +201,7 @@
       { key: 'act', label: '', render: (r) => `<button class="btn btn-outline btn-sm" data-lim="${r.id}">한도 설정</button>` },
     ], A.schoolRows(), {
       search: $('#q'), searchText: (r) => r.cityName + r.name + r.region,
+      group: cityGroup((l) => `학교 ${num(l.length)}곳 · 학생 ${sum(l, 'students')}명 · 이번 달 ${sum(l, 'monthUsage')}건`),
       filter: schoolFilter((r) => r, (r) => r.students > 0), empty: '조건에 맞는 학교가 없습니다.',
       onDraw: (el, n) => { $('#cnt').textContent = `${num(n)}곳`; $$('[data-lim]', el).forEach((b) => b.onclick = () => openLimit(b.dataset.lim)); },
     });
@@ -561,7 +586,6 @@
     shell('invites', '계정 발급', '학교 초대 코드', `
       <div class="card"><div class="card-h"><h3>학교 초대 코드</h3></div>${schoolFilterBar()}<div id="t"></div></div>`);
     const draw = table($('#t'), [
-      { key: 'cityName', label: '지자체', sort: (r) => r.cityName },
       { key: 'name', label: '학교', sort: (r) => r.school.name, render: (r) => `${esc(r.school.name)} <small style="color:var(--text-3)">${esc(r.school.region)}</small>` },
       { key: 'code', label: '초대 코드', render: (r) => `<b style="font-family:Consolas,monospace;letter-spacing:.5px">${prettyCode(r.code)}</b>` },
       { key: 'teachers', label: '선생님', sort: (r) => r.teachers, render: (r) => `${r.teachers} / ${r.teacherLimit}명` },
@@ -569,6 +593,7 @@
       { key: 'act', label: '', render: (r) => `<button class="btn btn-soft btn-sm" data-cp="${r.schoolId}">안내문 복사</button> <button class="btn btn-outline btn-sm" data-ed="${r.schoolId}">관리</button>` },
     ], A.inviteRows(), {
       search: $('#q'), searchText: (r) => r.cityName + r.school.name + r.school.region,
+      group: cityGroup((l) => `학교 ${num(l.length)}곳 · 선생님 ${sum(l, 'teachers')}명`),
       filter: schoolFilter((r) => r.school, (r) => r.teachers > 0), empty: '조건에 맞는 학교가 없습니다.',
       onDraw: (el, n) => {
         $('#cnt').textContent = `${num(n)}곳`;
