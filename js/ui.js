@@ -1,0 +1,135 @@
+/* ui.js — 공통 UI 헬퍼: 토스트, 모달, 확인창, 해시 라우터 */
+(function (global) {
+  'use strict';
+
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+
+  function toast(msg, isErr) {
+    let box = document.getElementById('toast');
+    if (!box) { box = document.createElement('div'); box.id = 'toast'; document.body.appendChild(box); }
+    const t = document.createElement('div');
+    t.className = 'toast' + (isErr ? ' err' : '');
+    t.textContent = msg;
+    box.appendChild(t);
+    setTimeout(() => t.remove(), 2600);
+  }
+
+  /** 모달 열기. html: 내부 마크업(modal-h/b/f 포함). 반환: { el, close } */
+  function modal(html, opts) {
+    opts = opts || {};
+    const back = document.createElement('div');
+    back.className = 'modal-back';
+    back.innerHTML = `<div class="modal ${opts.size || ''}" role="dialog" aria-modal="true">${html}</div>`;
+    document.body.appendChild(back);
+    document.body.style.overflow = 'hidden';
+    const api = {
+      el: back.firstElementChild,
+      close() {
+        back.remove();
+        if (!document.querySelector('.modal-back')) document.body.style.overflow = '';
+        document.removeEventListener('keydown', onKey);
+        if (opts.onClose) opts.onClose();
+      },
+    };
+    function onKey(e) { if (e.key === 'Escape' && back === $$('.modal-back').pop() && !opts.locked) api.close(); }
+    document.addEventListener('keydown', onKey);
+    back.addEventListener('mousedown', (e) => { if (e.target === back && !opts.locked) api.close(); });
+    $$('[data-close]', back).forEach((b) => b.addEventListener('click', api.close));
+    return api;
+  }
+
+  function confirmBox(title, msg, okLabel, danger) {
+    return new Promise((resolve) => {
+      const m = modal(`<div class="modal-h"><h3>${title}</h3></div>
+        <div class="modal-b"><p style="color:var(--text-2)">${msg}</p></div>
+        <div class="modal-f"><button class="btn btn-outline" data-x>취소</button><button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-ok>${okLabel || '확인'}</button></div>`,
+      { onClose: () => resolve(false) });
+      $('[data-x]', m.el).onclick = () => m.close();
+      $('[data-ok]', m.el).onclick = () => { resolve(true); m.close(); }; // close()가 onClose로 false를 보내므로 먼저 확정
+    });
+  }
+
+  /** 해시 라우터: routes = { 'path': fn(params) }, 패턴 'subject/:code' 지원 */
+  function router(routes, fallback, before) {
+    let seq = 0;
+    async function run() {
+      const my = ++seq;
+      const app = document.getElementById('app');
+      if (!app.innerHTML) app.innerHTML = '<div class="loading" style="padding-top:30vh"><div class="spinner"></div><p>불러오는 중...</p></div>';
+      try { await before(); } catch (e) {
+        console.error(e);
+        if (my !== seq) return;
+        app.innerHTML = '<div class="empty" style="padding-top:30vh">데이터를 불러오지 못했어요.<br><br><button class="btn btn-primary">다시 시도</button></div>';
+        app.querySelector('button').onclick = () => { app.innerHTML = ''; run(); };
+        return;
+      }
+      if (my !== seq) return; // 기다리는 동안 다른 화면으로 이동함
+      const path = (location.hash.replace(/^#\/?/, '') || '').split('?')[0];
+      for (const pattern of Object.keys(routes)) {
+        const pp = pattern.split('/'), ap = path.split('/');
+        if (pp.length !== ap.length) continue;
+        const params = {};
+        if (pp.every((seg, i) => seg.startsWith(':') ? (params[seg.slice(1)] = decodeURIComponent(ap[i]), true) : seg === ap[i])) {
+          routes[pattern](params); window.scrollTo(0, 0); return;
+        }
+      }
+      fallback();
+    }
+    window.addEventListener('hashchange', run);
+    return run;
+  }
+
+  function go(path) { if (location.hash === '#/' + path) window.dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = '#/' + path; }
+
+  /** 저장 버튼 공통 처리: 중복 클릭 방지 + 실패 메시지 표시. 성공하면 true */
+  async function busy(btn, fn, onErr) {
+    if (btn.disabled) return false;
+    btn.disabled = true;
+    try { await fn(); return true; } catch (e) { (onErr || ((m) => toast(m, true)))(e.message); return false; } finally { btn.disabled = false; }
+  }
+
+  function checkPw(pw) {
+    if (!pw || pw.length < 8) return '비밀번호는 8자 이상이어야 해요.';
+    const kinds = [/[a-zA-Z]/, /\d/, /[^a-zA-Z0-9]/].filter((r) => r.test(pw)).length;
+    if (kinds < 2) return '영문/숫자/특수문자 중 2종류 이상 조합해 주세요.';
+    return '';
+  }
+  /** 비밀번호 변경 창 (학생·관리자 공용). change(현재, 새 비밀번호) */
+  function passwordModal(change) {
+    const m = modal(`<div class="modal-h"><h3>비밀번호 변경</h3><button class="btn-icon" data-close>✕</button></div>
+      <form class="modal-b" data-f novalidate><p class="hint" style="margin-bottom:14px">현재 비밀번호를 확인한 뒤 변경해요. 다른 기기에서는 로그아웃돼요.</p>
+        <div class="field"><label>현재 비밀번호</label><input class="input" type="password" name="cur" autocomplete="current-password"></div>
+        <div class="field"><label>새 비밀번호</label><input class="input" type="password" name="n1" placeholder="8자 이상, 영문/숫자/특수문자 중 2종류 이상" autocomplete="new-password"></div>
+        <div class="field"><label>새 비밀번호 확인</label><input class="input" type="password" name="n2" autocomplete="new-password"></div>
+        <div class="err" data-e></div>
+        <button class="btn btn-primary btn-block" type="submit">비밀번호 변경하기</button></form>`);
+    const err = (msg) => { $('[data-e]', m.el).textContent = msg; };
+    $('[data-f]', m.el).onsubmit = (e) => {
+      e.preventDefault(); const f = e.target;
+      err(checkPw(f.n1.value) || (f.n1.value !== f.n2.value ? '새 비밀번호 확인이 일치하지 않아요.' : ''));
+      if ($('[data-e]', m.el).textContent) return;
+      busy($('button[type=submit]', f), async () => { await change(f.cur.value, f.n1.value); m.close(); toast('비밀번호를 변경했어요.'); }, err);
+    };
+  }
+
+  function readFileAsDataURL(file) {
+    return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+  }
+  /** 이미지 축소(로컬 저장 용량 절약) */
+  function shrinkImage(dataUrl, max) {
+    return new Promise((res) => {
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, (max || 900) / Math.max(img.width, img.height));
+        const c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k;
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        res(c.toDataURL('image/jpeg', 0.8));
+      };
+      img.onerror = () => res(dataUrl);
+      img.src = dataUrl;
+    });
+  }
+
+  global.UI = { $, $$, toast, modal, confirmBox, router, go, busy, readFileAsDataURL, shrinkImage, checkPw, passwordModal };
+})(window);

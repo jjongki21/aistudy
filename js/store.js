@@ -1,0 +1,503 @@
+/* =========================================================================
+ * store.js — Supabase 연동 데이터 계층
+ *  - 조회: sync()로 받아 메모리(db)에 두고, 화면은 즉시 읽는다
+ *  - 저장·AI 요청: 모두 async. 성공하면 메모리도 같이 갱신한다
+ *  - 권한은 DB의 RLS와 서버 함수가 강제한다 (화면 검사는 안내용)
+ * ========================================================================= */
+(function (global) {
+  'use strict';
+
+  const CFG = global.AISTUDY_CONFIG;
+  const ROLE = document.documentElement.dataset.role; // 'member' | 'manager'
+  const sb = global.supabase.createClient(CFG.url, CFG.anonKey, { auth: { storageKey: 'aistudy_' + ROLE } });
+
+  // ---------- 공통 상수 ----------
+  const FEATURES = {
+    solve: '문제 풀이',
+    similar: '유사문제 추천',
+    step: '단계별 풀이',
+    chat: 'AI 채팅 답변',
+    recommend: '추천 학습',
+  };
+  const SUBJECTS = { math: '수학', english: '영어', science: '과학', etc: '기타' };
+  const LEVELS = { elementary: '초등학교', middle: '중학교', high: '고등학교' };
+  const MODELS = [
+    { id: 'claude-haiku-5-5', label: 'Haiku 5.5 · 빠르고 저렴' },
+    { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6 · 균형' },
+    { id: 'claude-opus-5-6', label: 'Opus 5.6 · 고난도' },
+  ];
+
+  // ---------- 유틸 ----------
+  const DAY = 86400000;
+  // crypto.randomUUID 는 https/localhost 에서만 되므로, 휴대폰에서 http 로 접속해도 되는 방식으로 만든다
+  const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const pad = (n) => String(n).padStart(2, '0');
+  function fmtDate(d) { d = new Date(d); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+  function fmtDateTime(d) { d = new Date(d); return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+  function daysAgo(d) {
+    const a = new Date(); a.setHours(0, 0, 0, 0);
+    const b = new Date(d); b.setHours(0, 0, 0, 0);
+    const n = Math.round((a - b) / DAY);
+    return n <= 0 ? '오늘' : `${n}일 전`;
+  }
+  function startOfMonth(d) { d = new Date(d || Date.now()); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); }
+  function startOfWeek(d) { d = new Date(d || Date.now()); d.setHours(0, 0, 0, 0); const wd = (d.getDay() + 6) % 7; return d.getTime() - wd * DAY; }
+  function minutesLabel(m) { m = Math.round(m); const h = Math.floor(m / 60); return h ? `${h}시간 ${m % 60}분` : `${m}분`; }
+  function num(n) { return Number(n || 0).toLocaleString('ko-KR'); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+  /** 추천 문제 채점용 (서버 함수의 채점 규칙과 동일) */
+  function isSameAnswer(a, b) {
+    const n = (s) => String(s ?? '').toLowerCase().replace(/^\s*x\s*=\s*/, '').replace(/[\s,]/g, '').replace(/₂/g, '2');
+    const v = (s) => { const m = n(s).match(/^(-?\d+(?:\.\d+)?)(?:\/(\d+))?$/); return m && m[2] !== '0' ? Number(m[1]) / Number(m[2] || 1) : NaN; };
+    return (n(a) !== '' && n(a) === n(b)) || Math.abs(v(a) - v(b)) < 1e-9;
+  }
+
+  // ---------- 서버 호출 ----------
+  const DB_ERRORS = {
+    DIFFERENT_CITY: '같은 지자체의 학교로만 변경할 수 있어요.',
+    FORBIDDEN: '권한이 없어요.',
+    INVALID_AMOUNT: '충전량을 1 이상 입력하세요.',
+  };
+  /** 쿼리 실행: 실패하면 사용자용 메시지로 예외 */
+  async function run(query, messages) {
+    const { data, error } = await query;
+    if (!error) return data;
+    console.error(error);
+    throw new Error((messages && messages[error.code]) || DB_ERRORS[error.message] || '서버 요청에 실패했어요. 잠시 후 다시 시도해 주세요.');
+  }
+  /** 수정 쿼리: 권한 때문에 0건 처리된 경우도 실패로 본다 */
+  async function runOne(query, messages) {
+    const rows = await run(query.select(), messages);
+    if (!rows.length) throw new Error('저장하지 못했어요. 권한을 확인해 주세요.');
+    return rows[0];
+  }
+  /** 서버는 한 번에 최대 1000행만 주므로 끝까지 나눠 받는다. make()는 매번 새 쿼리를 만든다 */
+  async function all(make) {
+    const out = [];
+    for (;;) {
+      const rows = await run(make().range(out.length, out.length + 999));
+      out.push(...rows);
+      if (rows.length < 1000) return out;
+    }
+  }
+  async function callFn(name, body) {
+    const { data, error } = await sb.functions.invoke(name, { body });
+    if (!error) return data;
+    let msg = '';
+    try { msg = (await error.context.json()).error; } catch (e) { /* 네트워크 오류 등 */ }
+    throw new Error(msg || '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
+  }
+  const ai = async (action, params) => (await callFn('ai', Object.assign({ action }, params))).data;
+
+  // ---------- 행 변환 (DB 열 → 화면에서 쓰는 이름) ----------
+  const ts = (v) => (v ? new Date(v).getTime() : 0);
+  const toSchool = (s) => ({ id: s.id, cityCode: s.city_code, name: s.name, level: s.level, region: s.region, limit: s.monthly_limit || 0, status: s.is_active ? 'active' : 'inactive' });
+  const toCity = (c, a) => ({
+    code: c.code, name: c.name, logo: c.logo_url || '', status: c.is_active ? 'active' : 'inactive',
+    balance: a ? a.balance : 0, monthly: a ? a.monthly_amount : 0, start: (a && a.contract_start) || '', end: (a && a.contract_end) || '', contractActive: !!(a && a.contract_active),
+  });
+  const toStudent = (s) => ({ id: s.id, loginId: s.login_id, name: s.name, phone: s.phone, birth: s.birth, schoolId: s.school_id, grade: s.grade || 0, joinedAt: ts(s.joined_at), lastLogin: ts(s.last_login_at) });
+  const toRecord = (r) => ({ id: r.id, studentId: r.student_id, subject: r.subject, question: r.question, image: '', imagePath: r.image_path, steps: r.steps || [], answer: r.answer, createdAt: ts(r.created_at), minutes: r.minutes, star: r.is_starred, unitId: r.unit_id, similar: [] });
+  const toSimilar = (s) => ({ id: s.id, question: s.question, answer: s.answer || '', steps: s.steps || [], userAnswer: s.user_answer ?? null, correct: s.is_correct ?? null, createdAt: ts(s.created_at) });
+  const toUsage = (u) => ({ id: u.id, studentId: u.student_id, cityCode: u.city_code, feature: u.feature, points: u.points, at: ts(u.created_at), recordId: u.record_id });
+  const toUnit = (u) => ({ id: u.id, level: u.level, subject: u.subject, grade: u.grade, semester: u.semester, order: u.sort_order, name: u.name, concepts: u.concepts });
+  const toNote = (w) => ({ id: w.id, studentId: w.student_id, recordId: w.record_id, folder: w.folder, createdAt: ts(w.created_at) });
+
+  // ---------- 메모리 ----------
+  const empty = () => ({ cities: [], schools: [], students: [], units: [], records: [], usage: [], wrongnotes: [], folders: [], settings: { prices: {}, models: {} }, chargeLog: [], everUsed: {} });
+  let db = empty();
+  let meId = null, manager = null;
+  let loadedAt = 0, loading = null;
+  const signed = {}; // 사진 경로 → { url, until }
+
+  /** 화면 진입 전에 호출. 1분 안에 받은 데이터가 있으면 다시 받지 않는다 */
+  function sync(force) {
+    if (loading) return force ? loading.then(() => sync(true)) : loading;
+    if (!force && Date.now() - loadedAt < 60000) return Promise.resolve();
+    loading = load().then(() => { loadedAt = Date.now(); }).finally(() => { loading = null; });
+    return loading;
+  }
+  async function load() {
+    const { data: { session } } = await sb.auth.getSession();
+    const next = empty();
+    let nextMe = null, nextManager = null;
+    const base = [all(() => sb.from('cities').select('*').order('code')), all(() => sb.from('schools').select('*').order('id'))];
+
+    if (session && ROLE === 'member') {
+      const uid = session.user.id;
+      const since = new Date(startOfMonth(startOfMonth() - DAY)).toISOString();
+      const [cities, schools, me, units, records, similar, usage, notes, folders] = await Promise.all(base.concat([
+        run(sb.from('students').select('*').eq('id', uid).maybeSingle()),
+        all(() => sb.from('units').select('*').order('id')),
+        all(() => sb.from('records').select('*').eq('student_id', uid).order('created_at', { ascending: false }).order('id')),
+        all(() => sb.rpc('my_similar_problems')),
+        all(() => sb.from('usage_logs').select('*').eq('student_id', uid).is('refunded_at', null).gte('created_at', since).order('id')),
+        all(() => sb.from('wrong_notes').select('*').order('id')),
+        run(sb.from('note_folders').select('name').order('name')),
+      ]));
+      next.cities = cities.map((c) => toCity(c)); next.schools = schools.map(toSchool);
+      if (me) {
+        nextMe = uid;
+        next.students = [toStudent(me)]; next.units = units.map(toUnit); next.records = records.map(toRecord);
+        next.usage = usage.map(toUsage); next.wrongnotes = notes.map(toNote); next.folders = folders.map((f) => f.name);
+        const byId = new Map(next.records.map((r) => [r.id, r]));
+        similar.forEach((s) => { const r = byId.get(s.record_id); if (r) r.similar.push(toSimilar(s)); });
+        await signImages(next.records);
+      } else await sb.auth.signOut({ scope: 'local' });
+    } else if (session && ROLE === 'manager') {
+      const m = await run(sb.from('managers').select('*').eq('user_id', session.user.id).maybeSingle());
+      if (m) {
+        const since = new Date(startOfMonth(startOfMonth() - DAY)).toISOString();
+        const [cities, schools, accounts, charges, students, units, records, usage, settings, ever] = await Promise.all(base.concat([
+          all(() => sb.from('city_accounts').select('*').order('city_code')),
+          all(() => sb.from('city_charges').select('*').order('id')),
+          all(() => sb.from('students').select('*').order('id')),
+          all(() => sb.from('units').select('*').order('id')),
+          all(() => sb.from('records').select('id, student_id, subject, question, minutes, created_at').gte('created_at', since).order('id')),
+          all(() => sb.from('usage_logs').select('*').is('refunded_at', null).gte('created_at', since).order('id')),
+          run(sb.from('feature_settings').select('*')),
+          all(() => sb.rpc('manager_usage_stats', { p_from: '2000-01-01T00:00:00Z', p_to: new Date(Date.now() + DAY).toISOString() }).order('student_id')),
+        ]));
+        nextManager = { id: m.user_id, name: m.name };
+        const acc = new Map(accounts.map((a) => [a.city_code, a]));
+        next.cities = cities.map((c) => toCity(c, acc.get(c.code))); next.schools = schools.map(toSchool);
+        next.students = students.map(toStudent); next.units = units.map(toUnit); next.records = records.map(toRecord); next.usage = usage.map(toUsage);
+        next.chargeLog = charges.map((l) => ({ code: l.city_code, amount: l.amount, at: ts(l.created_at) }));
+        settings.forEach((f) => { next.settings.prices[f.feature] = f.price; next.settings.models[f.feature] = f.model; });
+        ever.forEach((e) => { next.everUsed[e.student_id] = (next.everUsed[e.student_id] || 0) + e.total; });
+      } else await sb.auth.signOut({ scope: 'local' });
+    } else if (ROLE === 'member') { // 회원가입 화면용 공개 정보
+      const [cities, schools] = await Promise.all(base);
+      next.cities = cities.map((c) => toCity(c)); next.schools = schools.map(toSchool);
+    } else await Promise.all(base);
+    db = next; meId = nextMe; manager = nextManager;
+  }
+  /** 비공개 사진은 1시간짜리 임시 주소로만 볼 수 있다 */
+  async function signImages(records) {
+    const need = [...new Set(records.map((r) => r.imagePath).filter((p) => p && !(signed[p] && signed[p].until > Date.now())))];
+    for (let i = 0; i < need.length; i += 100) {
+      const { data } = await sb.storage.from('problem-images').createSignedUrls(need.slice(i, i + 100), 3600);
+      (data || []).forEach((d) => { if (d.signedUrl) signed[d.path] = { url: d.signedUrl, until: Date.now() + 3000000 }; });
+    }
+    records.forEach((r) => { if (r.imagePath && signed[r.imagePath]) r.image = signed[r.imagePath].url; });
+  }
+
+  async function signIn(loginId, pw) {
+    const id = loginId.toLowerCase();
+    // 관리자는 이메일로 만든 계정도 쓸 수 있다
+    const { error } = await sb.auth.signInWithPassword({ email: id.includes('@') ? id : `${id}@login.aistudy.local`, password: pw });
+    if (error) throw new Error(error.code === 'invalid_credentials' ? '아이디 또는 비밀번호가 올바르지 않아요.' : '로그인하지 못했어요. 잠시 후 다시 시도해 주세요.');
+  }
+  async function changePassword(cur, next) {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) throw new Error('다시 로그인해 주세요.');
+    const { error } = await sb.auth.signInWithPassword({ email: session.user.email, password: cur });
+    if (error) throw new Error(error.code === 'invalid_credentials' ? '현재 비밀번호가 일치하지 않아요.' : '비밀번호를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    const { error: e2 } = await sb.auth.updateUser({ password: next });
+    if (e2) throw new Error(e2.code === 'same_password' ? '현재와 다른 비밀번호를 입력하세요.' : '비밀번호를 변경하지 못했어요.');
+    await sb.auth.signOut({ scope: 'others' }); // 예전 비밀번호로 로그인한 다른 기기를 끊는다
+  }
+  async function signOut() { await sb.auth.signOut({ scope: 'local' }); db = empty(); meId = null; manager = null; loadedAt = 0; }
+
+  // ---------- 조회 헬퍼 ----------
+  const school = (id) => db.schools.find((s) => s.id === Number(id));
+  const city = (code) => db.cities.find((c) => c.code === code);
+  const student = (id) => db.students.find((s) => s.id === id);
+  const usageOf = (filter) => db.usage.filter(filter);
+
+  /** 기능별 집계: { total, points, solve, similar, step, chat, recommend } */
+  function aggregate(list) {
+    const r = { total: 0, points: 0, solve: 0, similar: 0, step: 0, chat: 0, recommend: 0 };
+    list.forEach((u) => { r.total++; r.points += u.points; r[u.feature]++; });
+    return r;
+  }
+
+  // ======================================================================
+  // 멤버 API
+  // ======================================================================
+  const Member = {
+    async login(loginId, pw) {
+      await signIn(loginId, pw);
+      await sync(true);
+      if (!meId) throw new Error('학생 계정이 아니에요.');
+      sb.rpc('touch_login').then(({ error }) => { if (error) console.error(error); });
+    },
+    logout: signOut,
+    me() { return meId ? student(meId) : null; },
+    signup(data) { return callFn('signup', data); },
+    async updateProfile(id, d) {
+      const row = await runOne(sb.from('students').update({ name: d.name, phone: d.phone, birth: d.birth, school_id: Number(d.schoolId), grade: Number(d.grade) }).eq('id', id));
+      Object.assign(student(id), toStudent(row));
+    },
+    changePassword,
+    records(studentId, subject) {
+      return db.records.filter((r) => r.studentId === studentId && (!subject || subject === 'all' || r.subject === subject))
+        .sort((a, b) => b.createdAt - a.createdAt);
+    },
+    record(id) { return db.records.find((r) => r.id === id); },
+    async toggleStar(id) {
+      const r = Member.record(id);
+      const row = await runOne(sb.from('records').update({ is_starred: !r.star }).eq('id', id));
+      r.star = row.is_starred; return r.star;
+    },
+    monthStats(studentId, from, to) {
+      from = from || startOfMonth(); to = to || Date.now() + DAY;
+      const recs = db.records.filter((r) => r.studentId === studentId && r.createdAt >= from && r.createdAt < to);
+      const sims = usageOf((u) => u.studentId === studentId && u.feature === 'similar' && u.at >= from && u.at < to);
+      return { solved: recs.length, similar: sims.length, minutes: recs.reduce((a, r) => a + (r.minutes || 0), 0), records: recs };
+    },
+    async solve(studentId, payload) {
+      let imagePath = null;
+      if (payload.image) {
+        const blob = await (await fetch(payload.image)).blob();
+        imagePath = `${studentId}/${randomId()}.${blob.type === 'image/png' ? 'png' : 'jpg'}`;
+        const { error } = await sb.storage.from('problem-images').upload(imagePath, blob, { contentType: blob.type });
+        if (error) { console.error(error); throw new Error('사진을 올리지 못했어요. 다시 시도해 주세요.'); }
+      }
+      const r = toRecord(await ai('solve', { text: payload.text, subject: payload.subject, imagePath }));
+      await signImages([r]);
+      db.records.unshift(r);
+      return r;
+    },
+    async chatHistory(recordId) {
+      const rows = await all(() => sb.from('chat_messages').select('*').eq('record_id', recordId).order('id'));
+      return rows.map((m) => ({ role: m.role, text: m.content, at: ts(m.created_at) }));
+    },
+    /** 새로 추가된 [내 질문, AI 답변]을 돌려준다 */
+    async sendChat(recordId, text) {
+      const rows = await ai('chat', { recordId, text });
+      return rows.sort((a, b) => a.id - b.id).map((m) => ({ role: m.role, text: m.content, at: ts(m.created_at) }));
+    },
+    async generateSimilar(studentId, recordId) {
+      const s = toSimilar(await ai('similar', { recordId }));
+      Member.record(recordId).similar.push(s);
+      db.usage.push({ studentId, feature: 'similar', points: 0, at: Date.now(), recordId });
+      return s;
+    },
+    async checkSimilar(recordId, simId, answer) {
+      const s = Member.record(recordId).similar.find((x) => x.id === simId);
+      return Object.assign(s, toSimilar(await ai('check', { similarId: simId, answer })));
+    },
+    recommend(subject) { return ai('recommend', { subject }); },
+    async saveWrongNote(studentId, recordId, folder) {
+      const row = await runOne(sb.from('wrong_notes').insert({ student_id: studentId, record_id: recordId, folder }), { 23505: '이미 오답노트에 저장된 문제예요.' });
+      db.wrongnotes.push(toNote(row));
+    },
+    wrongNotes(studentId) {
+      return db.wrongnotes.filter((w) => w.studentId === studentId)
+        .map((w) => Object.assign({}, w, { record: Member.record(w.recordId) }))
+        .filter((w) => w.record).sort((a, b) => b.createdAt - a.createdAt);
+    },
+    async moveWrongNote(id, folder) {
+      await runOne(sb.from('wrong_notes').update({ folder }).eq('id', id));
+      db.wrongnotes.find((x) => x.id === id).folder = folder;
+    },
+    async deleteWrongNote(id) {
+      await runOne(sb.from('wrong_notes').delete().eq('id', id));
+      db.wrongnotes = db.wrongnotes.filter((w) => w.id !== id);
+    },
+    folders(studentId) { return Array.from(new Set(['기본 폴더'].concat(db.folders, Member.wrongNotes(studentId).map((w) => w.folder)))); },
+    async addFolder(studentId, name) {
+      if (Member.folders(studentId).includes(name)) return;
+      await run(sb.from('note_folders').insert({ student_id: studentId, name }), { 23505: '이미 있는 폴더예요.' });
+      db.folders.push(name);
+    },
+    unitsFor(st, subject) {
+      const sc = school(st.schoolId);
+      return db.units.filter((u) => u.level === sc.level && u.subject === subject && (!st.grade || u.grade === st.grade))
+        .sort((a, b) => a.grade - b.grade || a.semester - b.semester || a.order - b.order);
+    },
+    weekActivity(studentId) {
+      const ws = startOfWeek();
+      const days = Array.from({ length: 7 }, (_, i) => ws + i * DAY);
+      const recs = db.records.filter((r) => r.studentId === studentId);
+      const done = days.map((t) => recs.some((r) => r.createdAt >= t && r.createdAt < t + DAY));
+      let streak = 0; let t = new Date(); t.setHours(0, 0, 0, 0); t = t.getTime();
+      while (recs.some((r) => r.createdAt >= t && r.createdAt < t + DAY)) { streak++; t -= DAY; }
+      return { days, done, streak };
+    },
+  };
+
+  // ======================================================================
+  // 관리자 API
+  // ======================================================================
+  const Manager = {
+    async login(id, pw) {
+      await signIn(id, pw);
+      await sync(true);
+      if (!manager) throw new Error('관리자 계정이 아니에요.');
+    },
+    logout: signOut,
+    me() { return manager; },
+    changePassword,
+    async signupCode() { return (await run(sb.from('app_settings').select('signup_code').single())).signup_code; },
+    async saveSignupCode(code) { return (await runOne(sb.from('app_settings').update({ signup_code: code }).eq('id', true))).signup_code; },
+    cities() { return db.cities; },
+
+    schoolRows() {
+      const ms = startOfMonth();
+      return db.schools.map((s) => {
+        const sts = db.students.filter((st) => st.schoolId === s.id);
+        const ids = new Set(sts.map((x) => x.id));
+        const used = usageOf((u) => ids.has(u.studentId) && u.at >= ms);
+        return Object.assign({}, s, { cityName: city(s.cityCode).name, students: sts.length, active: sts.filter((x) => x.lastLogin).length, monthUsage: used.length, agg: aggregate(used) });
+      }).sort((a, b) => a.cityName.localeCompare(b.cityName) || a.name.localeCompare(b.name));
+    },
+    async saveSchoolLimit(id, limit) {
+      const row = await runOne(sb.from('schools').update({ monthly_limit: limit || null }).eq('id', id));
+      Object.assign(school(id), toSchool(row));
+    },
+    async createCity(data) {
+      if (!/^[a-z0-9_-]+$/.test(data.code)) throw new Error('지자체 코드는 영문 소문자/숫자로 입력하세요.');
+      const row = await runOne(sb.from('cities').insert({ code: data.code, name: data.name, logo_url: data.logo || null }), { 23505: '이미 존재하는 지자체 코드예요.' });
+      db.cities.push(toCity(row));
+    },
+    async toggleCity(code) {
+      const c = city(code);
+      const row = await runOne(sb.from('cities').update({ is_active: c.status !== 'active' }).eq('code', code));
+      c.status = row.is_active ? 'active' : 'inactive'; return c.status;
+    },
+    async chargePoints(code, amount) {
+      const bal = await run(sb.rpc('manager_charge_city', { p_city: code, p_amount: amount }));
+      city(code).balance = bal;
+      db.chargeLog.push({ code, amount, at: Date.now() });
+      return bal;
+    },
+    async saveContract(code, d) {
+      const a = await runOne(sb.from('city_accounts').update({
+        monthly_amount: Number(d.monthly) || 0, contract_start: d.start || null, contract_end: d.end || null, contract_active: d.active === 'true',
+      }).eq('city_code', code));
+      Object.assign(city(code), { balance: a.balance, monthly: a.monthly_amount, start: a.contract_start || '', end: a.contract_end || '', contractActive: a.contract_active });
+    },
+    chargeLog(code) { return db.chargeLog.filter((l) => l.code === code); },
+
+    dashboard() {
+      const ms = startOfMonth();
+      const monthUsage = usageOf((u) => u.at >= ms);
+      const subj = Manager.subjectShare();
+      const top = Object.entries(subj.counts).sort((a, b) => b[1] - a[1])[0];
+      const since30 = Date.now() - 30 * DAY;
+      const traffic = Array.from({ length: 30 }, (_, i) => {
+        const t0 = new Date(Date.now() - (29 - i) * DAY); t0.setHours(0, 0, 0, 0);
+        const s = t0.getTime();
+        return { label: `${t0.getMonth() + 1}/${t0.getDate()}`, value: usageOf((u) => u.at >= s && u.at < s + DAY).length };
+      });
+      const burn = db.cities.map((c) => {
+        const spent = usageOf((u) => u.at >= since30 && u.cityCode === c.code).reduce((a, u) => a + u.points, 0);
+        const days = spent ? c.balance / (spent / 30) : null;
+        const level = days == null || days >= 45 ? 'safe' : days < 14 ? 'danger' : 'warn';
+        return { city: c, spent, days, level };
+      });
+      return {
+        activeStudents: new Set(monthUsage.map((u) => u.studentId)).size,
+        monthCount: monthUsage.length,
+        unused: Manager.gapStudents().filter((g) => g.flags.includes('unused') || g.flags.includes('dropout')).length,
+        topSubject: top ? { name: SUBJECTS[top[0]], pct: top[1] / subj.total * 100 } : null,
+        cityCount: db.cities.length,
+        activeContracts: db.cities.filter((c) => c.contractActive).length,
+        totalBalance: db.cities.reduce((a, c) => a + c.balance, 0),
+        monthSpent: monthUsage.reduce((a, u) => a + u.points, 0),
+        traffic, burn,
+        share: db.cities.map((c) => ({ label: c.name, value: c.balance })),
+      };
+    },
+    cityStats() {
+      const ms = startOfMonth();
+      return db.cities.map((c) => Object.assign({
+        city: c, students: db.students.filter((s) => school(s.schoolId).cityCode === c.code).length,
+      }, aggregate(usageOf((u) => u.at >= ms && u.cityCode === c.code)))).sort((a, b) => b.points - a.points);
+    },
+    studentRows() {
+      const ms = startOfMonth();
+      return db.students.map((s) => {
+        const recs = db.records.filter((r) => r.studentId === s.id && r.createdAt >= ms);
+        return Object.assign({ student: s, school: school(s.schoolId), minutes: recs.reduce((a, r) => a + (r.minutes || 0), 0) }, aggregate(usageOf((u) => u.studentId === s.id && u.at >= ms)));
+      }).sort((a, b) => b.total - a.total);
+    },
+    /** 학습공백 자동 탐지 */
+    gapStudents() {
+      const now = Date.now();
+      return db.students.map((s) => {
+        const mine = usageOf((u) => u.studentId === s.id);
+        const u14 = mine.filter((u) => u.at >= now - 14 * DAY).length;
+        const u30 = mine.filter((u) => u.at >= now - 30 * DAY).length;
+        const ever = db.everUsed[s.id] || 0; // 가입 이후 전체 사용 횟수
+        const flags = [];
+        if (!ever) flags.push('unused');
+        if (!s.lastLogin || s.lastLogin < now - 14 * DAY) flags.push('inactive14');
+        if (ever && u14 === 0) flags.push('dropout');
+        if (u30 <= 3) flags.push('low');
+        return { student: s, school: school(s.schoolId), u14, u30, flags };
+      }).filter((g) => g.flags.length);
+    },
+    studentDetail(id) {
+      const s = student(id);
+      const now = Date.now();
+      const ws = startOfWeek(); const pws = ws - 7 * DAY;
+      const ms = startOfMonth(); const pms = startOfMonth(new Date(ms - DAY));
+      const q = (a, b) => usageOf((u) => u.studentId === s.id && u.at >= a && u.at < b).length;
+      const m = (a, b) => db.records.filter((r) => r.studentId === s.id && r.createdAt >= a && r.createdAt < b).reduce((x, r) => x + (r.minutes || 0), 0);
+      const recs = db.records.filter((r) => r.studentId === s.id && r.createdAt >= ms);
+      const dist = {}; recs.forEach((r) => { dist[r.subject] = (dist[r.subject] || 0) + 1; });
+      return {
+        student: s, school: school(s.schoolId),
+        weekQ: q(ws, now + DAY), prevWeekQ: q(pws, ws), weekM: m(ws, now + DAY), prevWeekM: m(pws, ws),
+        monthQ: q(ms, now + DAY), prevMonthQ: q(pms, ms), monthM: m(ms, now + DAY), prevMonthM: m(pms, ms),
+        dist, records: recs.sort((a, b) => b.createdAt - a.createdAt),
+      };
+    },
+    subjectShare() {
+      const ms = startOfMonth();
+      const recs = db.records.filter((r) => r.createdAt >= ms);
+      const counts = {}; recs.forEach((r) => { counts[r.subject] = (counts[r.subject] || 0) + 1; });
+      return { counts, total: recs.length, records: recs };
+    },
+    subjectDetail(subject) { // 단원 키워드 일치로 분류
+      const recs = Manager.subjectShare().records.filter((r) => r.subject === subject);
+      const units = db.units.filter((u) => u.subject === subject);
+      const res = {};
+      recs.forEach((r) => {
+        const hit = units.find((u) => u.concepts.split(',').some((c) => c.trim() && r.question.includes(c.trim().slice(0, 4))));
+        const k = hit ? hit.name.replace(/^\d+\.\s*/, '') : '미분류';
+        res[k] = (res[k] || 0) + 1;
+      });
+      return res;
+    },
+
+    unit(id) { return db.units.find((u) => u.id === Number(id)); },
+    units(filter) {
+      return db.units.filter((u) => u.level === filter.level && u.subject === filter.subject &&
+        (!filter.grade || u.grade === Number(filter.grade)) && (!filter.semester || u.semester === Number(filter.semester)))
+        .sort((a, b) => a.grade - b.grade || a.semester - b.semester || a.order - b.order);
+    },
+    async saveUnit(data) {
+      if (!data.name.trim()) throw new Error('단원명을 입력하세요.');
+      const clean = {
+        level: data.level, subject: data.subject, grade: Number(data.grade) || 0, semester: Number(data.semester) || 0,
+        sort_order: Number(data.order) || 0, name: data.name.trim(),
+        concepts: (data.concepts || '').split(',').map((s) => s.trim()).filter(Boolean).join(', '),
+      };
+      const t = sb.from('units');
+      const row = toUnit(await runOne(data.id ? t.update(clean).eq('id', data.id) : t.insert(clean)));
+      if (data.id) Object.assign(Manager.unit(data.id), row); else db.units.push(row);
+    },
+    async deleteUnit(id) {
+      await runOne(sb.from('units').delete().eq('id', Number(id)));
+      db.units = db.units.filter((u) => u.id !== Number(id));
+    },
+
+    settings() { return db.settings; },
+    /** patch: { solve: { price } | { model }, ... } */
+    async saveFeatures(patch) {
+      const rows = await Promise.all(Object.entries(patch).map(([k, v]) => runOne(sb.from('feature_settings').update(v).eq('feature', k))));
+      rows.forEach((f) => { db.settings.prices[f.feature] = f.price; db.settings.models[f.feature] = f.model; });
+    },
+  };
+
+  global.Store = {
+    FEATURES, SUBJECTS, LEVELS, MODELS, DAY,
+    load: () => db, sync, school, city, student,
+    Member, Manager,
+    util: { fmtDate, fmtDateTime, daysAgo, startOfMonth, startOfWeek, minutesLabel, num, esc, pad, isSameAnswer },
+  };
+})(window);
