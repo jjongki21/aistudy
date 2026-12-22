@@ -60,7 +60,7 @@
     const me = T.me();
     if (!me) return toLogin();
     if (me.mustChange || !me.agreed) return go('first');
-    const sc = Store.school(me.schoolId), list = T.students(), free = T.unassigned(), hws = T.homeworks(), dr = draft.get();
+    const sc = Store.school(me.schoolId), list = T.students(), free = T.unassigned(), hws = T.homeworks(), dr = draft().get(), tests = T.tests(), td = draft('test').get();
     app.innerHTML = `
       <header class="topbar"><div class="topbar-in" style="justify-content:space-between">
         <span class="tb-brand">${UI.brandLogo(Store.city(sc.cityCode))}<span><b>${esc(sc.name)}</b><small>AI 학습 지원</small></span></span>
@@ -75,7 +75,10 @@
         ${list.length ? `<div class="card" style="padding:8px 16px;margin-bottom:14px"><div class="card-h" style="margin:8px 0"><h3>숙제</h3><button class="btn btn-soft btn-sm" type="button" id="hw">숙제 내기</button></div>
           ${dr ? `<button class="ritem" type="button" id="draft"><span class="rtxt"><b>${SUBJ[dr.v.subject]} · ${esc(dr.v.topic)}</b><small>아직 학생에게 보내지 않았어요</small></span><span class="badge amber">확인 중</span></button>` : ''}
           ${hws.map((h, i) => `<button class="ritem" type="button" data-hw="${h.id}" ${i > 2 ? 'hidden' : ''}><span class="rtxt"><b>${SUBJ[h.subject]} · ${esc(h.topic)}</b><small>${dueText(h.dueOn)} · ${h.total}문제</small></span><span class="badge ${h.done >= list.length ? 'green' : 'blue'}">${h.done}/${list.length}명 완료</span></button>`).join('') || (dr ? '' : '<p class="empty" style="padding:14px 0">아직 낸 숙제가 없어요.</p>')}
-          ${hws.length > 3 ? `<button class="btn btn-soft btn-sm btn-block" type="button" id="more" style="margin:8px 0">지난 숙제 ${hws.length - 3}개 더 보기</button>` : ''}</div>` : ''}
+          ${hws.length > 3 ? `<button class="btn btn-soft btn-sm btn-block" type="button" id="more" style="margin:8px 0">지난 숙제 ${hws.length - 3}개 더 보기</button>` : ''}</div>
+        <div class="card" style="padding:8px 16px;margin-bottom:14px"><div class="card-h" style="margin:8px 0"><h3>진단 평가</h3><button class="btn btn-soft btn-sm" type="button" id="test">평가 만들기</button></div>
+          ${td ? `<button class="ritem" type="button" id="tdraft"><span class="rtxt"><b>${SUBJ[td.v.subject]} · ${esc(td.v.topic)}</b><small>${STAGE[td.v.kind]} 평가 · 아직 학생에게 보내지 않았어요</small></span><span class="badge amber">확인 중</span></button>` : ''}
+          ${tests.map((h) => { const c = h.post || h; return `<button class="ritem" type="button" data-test="${h.id}"><span class="rtxt"><b>${SUBJ[h.subject]} · ${esc(h.topic)}</b><small>${STAGE[c.kind]} 평가 · ${dueText(c.dueOn)}</small></span><span class="badge ${c.done >= list.length ? 'green' : 'blue'}">${c.done}/${list.length}명 완료</span></button>`; }).join('') || (td ? '' : '<p class="empty" style="padding:14px 0">학기 초와 학기 말에 한 번씩 보면<br>얼마나 늘었는지 알 수 있어요.</p>')}</div>` : ''}
         <div class="card" style="padding:12px">${list.length ? `<div class="tiles">${list.map((s) => `
           <button class="tile" type="button" data-st="${s.id}"><b>${esc(s.name)}${s.active ? '' : ' <span class="badge red">정지</span>'}</b><small>${esc(s.loginId)} · ${s.lastLogin ? `${s.monthCount}회` : '미접속'}</small></button>`).join('')}</div>`
           : '<div class="empty">학생 추가를 눌러 이름을 넣으면<br>아이디와 비밀번호가 만들어져요.</div>'}</div>
@@ -91,6 +94,12 @@
     if ($('#claim')) $('#claim').onclick = openClaim;
     if ($('#hw')) $('#hw').onclick = () => (dr ? openPreview(dr) : openMake());
     if ($('#draft')) $('#draft').onclick = () => openPreview(dr);
+    if ($('#test')) $('#test').onclick = () => (td ? openPreview(td) : openMakeTest());
+    if ($('#tdraft')) $('#tdraft').onclick = () => openPreview(td);
+    $$('[data-test]').forEach((b) => b.onclick = () => busy(b, async () => {
+      const h = tests.find((x) => x.id === b.dataset.test), [pre, post] = await Promise.all([T.homework(h.id), h.post && T.homework(h.post.id)]);
+      openTest(pre, post);
+    }));
     if ($('#more')) $('#more').onclick = (e) => { e.currentTarget.remove(); $$('[data-hw]').forEach((b) => { b.hidden = false; }); };
     $$('[data-hw]').forEach((b) => b.onclick = () => busy(b, async () => openResult(await T.homework(b.dataset.hw))));
     $$('[data-st]').forEach((b) => b.onclick = () => openStudent(list.find((s) => s.id === b.dataset.st)));
@@ -102,12 +111,13 @@
   // ---------------------------------------------------------------- 숙제
   const SUBJ = Store.SUBJECTS;
   // 만든 문제는 보내기 전까지 이 브라우저에 둔다. 창을 닫아도 이어서 확인할 수 있다
-  const draft = {
-    key: () => `aistudy_hw_draft_${T.me().id}`,
+  const draft = (type) => ({
+    key: () => `aistudy_${type || 'hw'}_draft_${T.me().id}`,
     get() { try { return JSON.parse(localStorage.getItem(this.key())); } catch (e) { return null; } },
     set(d) { try { localStorage.setItem(this.key(), JSON.stringify(d)); } catch (e) { /* 저장 공간이 없으면 이어 하기만 안 된다 */ } },
     clear() { localStorage.removeItem(this.key()); },
-  };
+  });
+  const STAGE = { pre: '학기 초', post: '학기 말' };
   const dueText = (d) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일까지`;
   const steps = (p) => `<div class="steps" style="margin-top:8px">${p.steps.map((s, i) => `<div class="step"><span class="no">${i + 1}</span><p>${MathText.html(s)}</p></div>`).join('')}</div>`;
   const answerBox = (p) => `<details><summary>정답과 풀이</summary><p style="margin-top:8px"><b>정답 ${MathText.html(p.answer)}</b></p>${steps(p)}</details>`;
@@ -130,20 +140,20 @@
       btn.textContent = '만드는 중...';
       busy(btn, async () => {
         const dr = { v, dueOn: Store.util.fmtDate(new Date(Date.now() + 2 * Store.DAY)), list: await T.makeHomework(v) };
-        draft.set(dr); m.close(); openPreview(dr);
+        draft().set(dr); m.close(); openPreview(dr);
       }, (msg) => { btn.textContent = 'AI로 문제 만들기'; err(msg); });
     };
   }
 
   /** 선생님이 문제를 하나씩 확인하고(p.ok), 최종 확인을 눌러야 학생에게 보낸다 */
   function openPreview(dr) {
-    const { v, list } = dr, today = Store.util.fmtDate(new Date());
+    const { v, list } = dr, test = STAGE[v.kind], store = draft(test && 'test'), today = Store.util.fmtDate(new Date());
     if (dr.dueOn < today) dr.dueOn = today;
-    const m = modal(`${head(`${SUBJ[v.subject]} · ${esc(v.topic)}`)}<div class="modal-b">
+    const m = modal(`${head(`${test ? `${test} 평가 · ` : ''}${SUBJ[v.subject]} · ${esc(v.topic)}`)}<div class="modal-b">
         <div class="field"><label for="hu">마감일</label><input class="input" type="date" id="hu" min="${today}" value="${dr.dueOn}"></div><div data-l></div></div>
       <div class="modal-f"><button class="btn btn-outline" type="button" data-re>모두 버리기</button><button class="btn btn-primary" type="button" data-ok></button></div>`, { size: 'lg', locked: true, onClose: pageClass });
     const box = $('[data-l]', m.el), okBtn = $('[data-ok]', m.el), due = $('#hu', m.el);
-    const save = () => { if (m.el.isConnected || draft.get()) draft.set(dr); };
+    const save = () => { if (m.el.isConnected || store.get()) store.set(dr); };
     const foot = () => { const n = list.filter((p) => p.ok).length; okBtn.disabled = n < list.length; okBtn.textContent = n < list.length ? `확인 ${n}/${list.length}` : '최종 확인'; };
     due.onchange = () => { dr.dueOn = due.value; save(); };
     const number = () => $$('[data-n]', box).forEach((e, i) => { e.textContent = `${i + 1}. `; });
@@ -151,7 +161,7 @@
       const el = document.createElement('div');
       el.className = 'sim-card';
       const draw = () => {
-        el.innerHTML = `<div class="hw-q"><p><span data-n></span>${MathText.html(p.question)}</p>${list.length > 1 ? '<button class="btn-icon" type="button" data-rm aria-label="이 문제 빼기">✕</button>' : ''}</div>
+        el.innerHTML = `${p.area ? `<small class="hint">${esc(p.area)}</small>` : ''}<div class="hw-q"><p><span data-n></span>${MathText.html(p.question)}</p>${list.length > 1 ? '<button class="btn-icon" type="button" data-rm aria-label="이 문제 빼기">✕</button>' : ''}</div>
           ${p.ok ? '<button class="btn btn-soft btn-sm" type="button" data-un style="margin-top:8px">✓ 확인함 · 다시 보기</button>' : `<p style="margin-top:8px"><b>정답 ${MathText.html(p.answer)}</b></p>${steps(p)}
           <div class="hw-act"><button class="btn btn-outline btn-sm" type="button" data-do="new">문제 바꾸기</button><button class="btn btn-outline btn-sm" type="button" data-do="steps">풀이 바꾸기</button><button class="btn btn-outline btn-sm" type="button" data-edit>직접 고치기</button></div>
           <button class="btn btn-primary btn-sm btn-block" type="button" data-yes>이 문제 확인</button>`}`;
@@ -166,7 +176,7 @@
           const label = b.textContent, btns = $$('button', el);
           btns.forEach((x) => { x.disabled = true; }); b.textContent = '만드는 중...';
           try {
-            set(Object.assign(await T.redoHomework({ subject: v.subject, topic: v.topic, difficulty: v.difficulty, mode: b.dataset.do, question: p.question, avoid: list.map((x) => x.question) }), { ok: false }));
+            set(Object.assign(await T.redoHomework({ subject: v.subject, topic: v.topic, difficulty: v.difficulty, mode: test && b.dataset.do === 'new' ? 'twin' : b.dataset.do, question: p.question, answer: p.answer, avoid: list.map((x) => x.question) }), { ok: false }));
           } catch (e) { btns.forEach((x) => { x.disabled = false; }); b.textContent = label; toast(e.message, true); }
         });
       };
@@ -176,12 +186,12 @@
     all();
     $('[data-re]', m.el).onclick = async () => {
       if (!await confirmBox('모두 버리기', '만든 문제가 모두 사라져요. 다시 만들면 포인트가 또 차감돼요.', '버리기', true)) return;
-      draft.clear(); m.close(); openMake(v);
+      store.clear(); m.close(); if (v.kind === 'pre') openMakeTest(v); else if (!test) openMake(v);
     };
     okBtn.onclick = async () => {
       if (!due.value || due.value < today) return toast('마감일은 오늘이나 그 뒤로 정해 주세요.', true);
       if (!await confirmBox('학생들에게 보내기', `우리 반 ${T.students().length}명에게 ${list.length}문제를 보내요.<br>${dueText(due.value)} 풀 수 있고, 보낸 뒤에는 문제를 고칠 수 없어요.`, '보내기')) return;
-      busy(okBtn, async () => { await T.giveHomework(Object.assign({}, v, { dueOn: due.value, problems: list })); draft.clear(); m.close(); toast('학생들에게 숙제를 보냈어요.'); });
+      busy(okBtn, async () => { await T.giveHomework(Object.assign({}, v, { dueOn: due.value, problems: list })); store.clear(); m.close(); toast(`학생들에게 ${test ? '평가를' : '숙제를'} 보냈어요.`); });
     };
   }
 
@@ -204,21 +214,98 @@
     };
   }
 
+  // ---------------------------------------------------------------- 진단 평가
+  const makeTest = async (v) => { const dr = { v: Object.assign({ difficulty: 'normal' }, v), dueOn: Store.util.fmtDate(new Date(Date.now() + 7 * Store.DAY)), list: await T.makeTest(v) }; draft('test').set(dr); return dr; };
+  function openMakeTest(old) {
+    const d = Object.assign({ subject: 'math', topic: '' }, old);
+    const m = modal(`${head('학기 초 평가 만들기')}<form data-f novalidate style="display:contents"><div class="modal-b">
+        <div class="field"><label for="es">과목</label><select class="select" id="es">${['math', 'english', 'science'].map((k) => `<option value="${k}" ${k === d.subject ? 'selected' : ''}>${SUBJ[k]}</option>`).join('')}</select></div>
+        <div class="field"><label for="et">평가 범위 (이번 학기에 배울 내용)</label><input class="input" id="et" maxlength="60" autocomplete="off" placeholder="예) 일차부등식, 연립방정식, 일차함수" value="${esc(d.topic)}"></div>
+        <div class="err" data-e></div></div>
+      <div class="modal-f"><button class="btn btn-primary btn-block" type="submit">AI로 10문제 만들기</button></div></form>`);
+    const err = (msg) => { $('[data-e]', m.el).textContent = msg; }, btn = $('[type=submit]', m.el);
+    $('[data-f]', m.el).onsubmit = (e) => {
+      e.preventDefault(); err('');
+      const v = { kind: 'pre', subject: $('#es', m.el).value, topic: $('#et', m.el).value.trim() };
+      if (!v.topic) return err('평가 범위를 입력하세요.');
+      btn.textContent = '만드는 중...';
+      busy(btn, async () => { const dr = await makeTest(v); m.close(); openPreview(dr); }, (msg) => { btn.textContent = 'AI로 10문제 만들기'; err(msg); });
+    };
+  }
+
+  /** 평가 결과. post 가 있으면 학기 초와 비교한다 */
+  function openTest(pre, post) {
+    const list = T.students(), nm = namer(list), cur = post || pre;
+    const of = (h, s) => { const a = h ? h.answers.filter((x) => x.studentId === s.id) : []; return a.length ? { a, score: UI.score(a.filter((x) => x.correct).length, h.problems.length) } : null; };
+    const rows = list.map((s) => ({ s, x: of(pre, s), y: of(post, s) })), avg = (v) => Math.round(v.reduce((a, b) => a + b, 0) / v.length);
+    const did = rows.filter((r) => r.x || r.y), none = rows.filter((r) => !(post ? r.y : r.x)), both = rows.filter((r) => r.x && r.y), one = rows.filter((r) => (post ? r.y : r.x));
+    const items = (h, who, key) => who.flatMap((r) => r[key].a.map((x) => ({ area: (h.problems[x.no - 1] || {}).area, correct: x.correct })));
+    const top = both.length ? `<div class="score"><b>${avg(both.map((r) => r.x.score))}점 → ${avg(both.map((r) => r.y.score))}점</b><p>두 평가를 모두 본 ${both.length}명의 평균</p></div>`
+      : one.length ? `<div class="score"><b>${avg(one.map((r) => (post ? r.y : r.x).score))}점</b><p>${STAGE[cur.kind]} 평가를 본 ${one.length}명의 평균</p></div>` : '';
+    const label = (r) => (post ? `${r.x ? `${r.x.score}점` : '-'} → ${r.y ? `<span class="${r.x && r.y.score > r.x.score ? 'ok' : ''}">${r.y.score}점</span>` : '-'}` : `${r.x.score}점`);
+    const views = [
+      () => `${none.length ? `<h4>${STAGE[cur.kind]} 평가를 아직 안 본 학생 ${none.length}명</h4><p class="names">${none.map((r) => `<span>${esc(nm(r.s))}</span>`).join('')}</p>` : ''}
+        ${did.length ? `<h4>평가를 본 학생 ${did.length}명</h4><div class="tiles">${did.map((r) => `<button class="tile" type="button" data-s="${r.s.id}"><b>${esc(nm(r.s))}</b><small>${label(r)}</small></button>`).join('')}</div>` : ''}`,
+      () => (both.length ? UI.areaScores([{ label: '학기 초', items: items(pre, both, 'x') }, { label: '학기 말', items: items(post, both, 'y') }])
+        : UI.areaScores([{ label: '', items: items(cur, one, post ? 'y' : 'x') }])) || '<p class="empty">아직 평가를 본 학생이 없어요.</p>',
+      () => problemCards(cur, one.map((r) => ({ s: r.s, a: (post ? r.y : r.x).a })), nm) + (post ? `<h4 style="margin:18px 0 10px">학기 초 평가 문제</h4>${problemCards(pre, rows.filter((r) => r.x).map((r) => ({ s: r.s, a: r.x.a })), nm)}` : ''),
+    ];
+    const m = modal(`${head(`${SUBJ[pre.subject]} · ${esc(pre.topic)}`)}<div class="modal-b">${top}
+        ${post ? '' : '<button class="btn btn-soft btn-block" type="button" data-post style="margin-bottom:14px">학기 말 평가 만들기</button>'}
+        <div class="two three" style="margin-bottom:14px">${['학생별', '영역별', '문제별'].map((t) => `<button class="btn btn-sm" type="button" data-t>${t}</button>`).join('')}</div><div data-l></div></div>
+      <div class="modal-f"><button class="btn btn-danger" type="button" data-del>평가 지우기</button><button class="btn btn-outline" type="button" data-close>닫기</button></div>`, { size: 'lg' });
+    const show = (t) => {
+      $$('[data-t]', m.el).forEach((b, i) => { b.className = `btn btn-sm ${i === t ? 'btn-primary' : 'btn-outline'}`; b.onclick = () => show(i); });
+      $('[data-l]', m.el).innerHTML = views[t]();
+      $$('[data-s]', m.el).forEach((b) => b.onclick = () => {
+        const r = did.find((x) => x.s.id === b.dataset.s);
+        const part = (h, v) => (v ? `<h4 style="margin:4px 0 10px">${STAGE[h.kind]} ${v.score}점</h4>${answerCards(h, v.a)}` : '');
+        modal(`${head(esc(nm(r.s)))}<div class="modal-b">${post ? part(post, r.y) : ''}${part(pre, r.x)}</div>`);
+      });
+    };
+    show(0);
+    if (!post) $('[data-post]', m.el).onclick = async (e) => {
+      const b = e.currentTarget;
+      if (draft('test').get()) return toast('확인 중인 평가를 먼저 보내거나 버려 주세요.', true);
+      if (!await confirmBox('학기 말 평가 만들기', '학기 초와 같은 수준의 새 문제를 만들어요. 배운 내용을 다 마친 뒤에 만드세요.', '만들기')) return;
+      b.textContent = '만드는 중...';
+      busy(b, async () => { const dr = await makeTest({ kind: 'post', preId: pre.id, subject: pre.subject, topic: pre.topic }); m.close(); openPreview(dr); }, (msg) => { b.textContent = '학기 말 평가 만들기'; toast(msg, true); });
+    };
+    $('[data-del]', m.el).onclick = async (e) => {
+      const b = e.currentTarget;
+      if (!await confirmBox('평가 지우기', `${post ? '학기 초와 학기 말 평가가' : '평가가'} 학생들의 점수와 함께 지워지고 되돌릴 수 없어요.`, '지우기', true)) return;
+      busy(b, async () => {
+        await T.deleteHomework(pre.id);
+        const d = draft('test').get(); if (d && d.v.preId === pre.id) draft('test').clear();
+        m.close(); toast('평가를 지웠어요.'); pageClass();
+      });
+    };
+  }
+
+  // ---------------------------------------------------------------- 결과 보기
+  /** 같은 이름은 아이디 끝자리로 구별 */
+  const namer = (list) => (s) => (list.filter((x) => x.name === s.name).length > 1 ? `${s.name}(${s.loginId.slice(-3)})` : s.name);
+  /** 문제마다 몇 명이 맞았는지, 틀린 답은 무엇인지. did: [{ s, a }] */
+  const problemCards = (h, did, nm) => h.problems.map((p, i) => {
+      const a = did.map((r) => ({ name: nm(r.s), x: r.a.find((x) => x.no === i + 1) })).filter((r) => r.x), w = a.filter((r) => !r.x.correct);
+      const groups = {}; w.forEach((r) => { (groups[`=${r.x.answer}`] = groups[`=${r.x.answer}`] || []).push(r.name); });
+      return `<div class="sim-card"><p style="font-weight:600;white-space:pre-wrap">${i + 1}. ${MathText.html(p.question)}</p>
+        <div class="res ${w.length ? 'no' : a.length ? 'ok' : ''}">${a.length ? `${a.length}명 중 ${a.length - w.length}명 맞음` : '아직 푼 학생이 없어요'}</div>
+        ${w.length ? `<details><summary>틀린 답 보기</summary>${Object.entries(groups).sort((x, y) => y[1].length - x[1].length).map(([k, n]) => `<p style="margin-top:6px"><b>${esc(k.slice(1)) || '안 씀'}</b> · ${n.length}명 (${esc(n.join(', '))})</p>`).join('')}</details>` : ''}${answerBox(p)}</div>`;
+    }).join('');
+  /** 한 학생이 문제마다 낸 답 */
+  const answerCards = (h, a) => h.problems.map((p, i) => { const x = a.find((y) => y.no === i + 1); return `<div class="sim-card"><p style="font-weight:600;white-space:pre-wrap">${i + 1}. ${MathText.html(p.question)}</p>
+          <div class="res ${x ? (x.correct ? 'ok' : 'no') : ''}">${!x ? '아직 안 풀었어요' : x.correct ? `맞음 · ${esc(x.answer)}` : `틀림 · ${x.answer ? `낸 답 ${esc(x.answer)}` : '안 씀'} · 정답 ${MathText.html(p.answer)}`}</div></div>`; }).join('');
+
   function openResult(h) {
     const list = T.students(), total = h.problems.length;
-    const nm = (s) => (list.filter((x) => x.name === s.name).length > 1 ? `${s.name}(${s.loginId.slice(-3)})` : s.name); // 같은 이름은 아이디 끝자리로 구별
+    const nm = namer(list);
     const rows = list.map((s) => { const a = h.answers.filter((x) => x.studentId === s.id); return { s, a, right: a.filter((x) => x.correct).length }; });
     const none = rows.filter((r) => !r.a.length), did = rows.filter((r) => r.a.length).sort((x, y) => x.right - y.right);
     const byStudent = () => `
       ${none.length ? `<h4>아직 안 한 학생 ${none.length}명</h4><p class="names">${none.map((r) => `<span>${esc(nm(r.s))}</span>`).join('')}</p>` : ''}
       ${did.length ? `<h4>푼 학생 ${did.length}명</h4><div class="tiles">${did.map((r) => `<button class="tile" type="button" data-s="${r.s.id}"><b>${esc(nm(r.s))}</b><small>${r.a.length < total ? `${r.a.length}문제 풂 · ` : ''}<span class="${r.right === total ? 'ok' : 'no'}">${r.right}/${total} 맞음</span></small></button>`).join('')}</div>` : ''}`;
-    const byProblem = () => h.problems.map((p, i) => {
-      const a = did.map((r) => ({ name: nm(r.s), x: r.a.find((x) => x.no === i + 1) })).filter((r) => r.x), w = a.filter((r) => !r.x.correct);
-      const groups = {}; w.forEach((r) => { (groups[`=${r.x.answer}`] = groups[`=${r.x.answer}`] || []).push(r.name); });
-      return `<div class="sim-card"><p style="font-weight:600;white-space:pre-wrap">${i + 1}. ${MathText.html(p.question)}</p>
-        <div class="res ${w.length ? 'no' : a.length ? 'ok' : ''}">${a.length ? `${a.length}명 중 ${a.length - w.length}명 맞음` : '아직 푼 학생이 없어요'}</div>
-        ${w.length ? `<details><summary>틀린 답 보기</summary>${Object.entries(groups).sort((x, y) => y[1].length - x[1].length).map(([k, n]) => `<p style="margin-top:6px"><b>${esc(k.slice(1))}</b> · ${n.length}명 (${esc(n.join(', '))})</p>`).join('')}</details>` : ''}${answerBox(p)}</div>`;
-    }).join('');
+    const byProblem = () => problemCards(h, did, nm);
     const m = modal(`${head(`${SUBJ[h.subject]} · ${esc(h.topic)}`)}<div class="modal-b">
         <div class="two" style="margin-bottom:14px"><button class="btn btn-sm" type="button" data-t="0">학생별</button><button class="btn btn-sm" type="button" data-t="1">문제별</button></div><div data-l></div></div>
       <div class="modal-f"><button class="btn btn-danger" type="button" data-del>숙제 지우기</button><button class="btn btn-outline" type="button" data-close>닫기</button></div>`, { size: 'lg' });
@@ -227,8 +314,7 @@
       $('[data-l]', m.el).innerHTML = t ? byProblem() : byStudent();
       $$('[data-s]', m.el).forEach((b) => b.onclick = () => {
         const r = did.find((x) => x.s.id === b.dataset.s);
-        modal(`${head(`${esc(nm(r.s))} · ${r.right}/${total} 맞음`)}<div class="modal-b">${h.problems.map((p, i) => { const x = r.a.find((y) => y.no === i + 1); return `<div class="sim-card"><p style="font-weight:600;white-space:pre-wrap">${i + 1}. ${MathText.html(p.question)}</p>
-          <div class="res ${x ? (x.correct ? 'ok' : 'no') : ''}">${!x ? '아직 안 풀었어요' : x.correct ? `맞음 · ${esc(x.answer)}` : `틀림 · 낸 답 ${esc(x.answer)} · 정답 ${MathText.html(p.answer)}`}</div></div>`; }).join('')}</div>`);
+        modal(`${head(`${esc(nm(r.s))} · ${r.right}/${total} 맞음`)}<div class="modal-b">${answerCards(h, r.a)}</div>`);
       });
     };
     show(0);

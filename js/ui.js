@@ -245,6 +245,15 @@
   /** 모든 화면 하단의 회사 로고와 저작권 문구 */
   const COPYRIGHT = `<div class="copyright"><img src="img/uri.png" alt="URI" width="567" height="183"><span>© ${new Date().getFullYear()} URI Co., Ltd. All rights reserved.</span><nav><a href="terms.html" target="_blank">이용약관</a><a href="privacy.html" target="_blank"><b>개인정보처리방침</b></a></nav></div>`;
 
+  /** 영역별 점수. groups: [{ area, scores: [{ label, right, total }] }] */
+  const score = (right, total) => (total ? Math.round(right / total * 100) : 0);
+  function areaScores(sets) {
+    const areas = [...new Set(sets.flatMap((s) => s.items.map((x) => x.area)).filter(Boolean))];
+    return areas.map((a) => `<div class="area"><b>${Store.util.esc(a)}</b>${sets.map((s) => {
+      const v = s.items.filter((x) => x.area === a), n = score(v.filter((x) => x.correct).length, v.length);
+      return v.length ? `<div class="bar-row"><small>${s.label}</small><span class="bar"><i style="width:${n}%"></i></span><em>${n}점</em></div>` : '';
+    }).join('')}</div>`).join('');
+  }
   window.addEventListener('login-wait', () => toast('접속하는 사람이 많아 순서를 기다리고 있어요. 화면을 닫지 마세요.'));
-  global.UI = { AGREE, COPYRIGHT, readLogo, brandLogo, VERSION, $, $$, toast, modal, confirmBox, router, go, busy, readFileAsDataURL, shrinkImage, checkPw, passwordModal, firstLogin, copyText };
+  global.UI = { score, areaScores, AGREE, COPYRIGHT, readLogo, brandLogo, VERSION, $, $$, toast, modal, confirmBox, router, go, busy, readFileAsDataURL, shrinkImage, checkPw, passwordModal, firstLogin, copyText };
 })(window);

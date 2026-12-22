@@ -136,7 +136,7 @@
         </div>
       </section>
 
-      ${hw.length ? `<div class="card due"><span class="ic">📝</span><div><b>숙제 ${hw.length}개</b><small>${esc(hw[0].topic)} · ${dueText(hw[0].dueOn)}</small></div><button class="btn btn-primary" type="button" data-hw>숙제 하기</button></div>` : ''}
+      ${hw.length ? `<div class="card due"><span class="ic">📝</span><div><b>${hw.every((h) => h.kind === 'homework') ? '숙제' : hw.every((h) => h.kind !== 'homework') ? '진단 평가' : '숙제와 평가'} ${hw.length}개</b><small>${esc(hw[0].topic)} · ${dueText(hw[0].dueOn)}</small></div><button class="btn btn-primary" type="button" data-hw>시작하기</button></div>` : ''}
       ${due.length ? `<div class="card due"><span class="ic">🔁</span><div><b>오늘 다시 풀 문제 ${due.length}개</b><small>오답노트에 저장한 문제예요.</small></div><button class="btn btn-primary" type="button" data-due>다시 풀기</button></div>` : ''}
 
       <div class="card-h" style="margin:26px 0 12px"><h3>이번 달 학습 현황</h3><small style="color:var(--text-3)">${now.getFullYear()}년 ${now.getMonth() + 1}월</small></div>
@@ -581,12 +581,13 @@
     const list = M.homeworks();
     shell('homework', `
       <div class="page-h"><div class="grow"><h1>숙제</h1></div><a class="btn btn-outline btn-sm" href="#/main">← 대시보드로</a></div>
-      <div class="card">${list.map((h) => `<button class="ritem" type="button" data-hw="${h.id}">${subjIcon(h.subject)}<span class="rtxt"><b>${esc(h.topic)}</b><small>${h.left ? `${dueText(h.dueOn)} · ` : ''}${h.problems.length}문제</small></span>
-        ${h.left ? `<span class="badge ${h.left < h.problems.length ? 'amber' : 'blue'}">${h.left}문제 남음</span>` : `<span class="badge green">${h.problems.filter((p) => p.correct).length}/${h.problems.length} 맞음</span>`}</button>`).join('') || '<p class="empty">아직 숙제가 없어요.</p>'}</div>`);
+      <div class="card">${list.map((h) => `<button class="ritem" type="button" data-hw="${h.id}">${subjIcon(h.subject)}<span class="rtxt"><b>${h.kind === 'homework' ? '' : `${testName(h)} · `}${esc(h.topic)}</b><small>${h.left ? `${dueText(h.dueOn)} · ` : ''}${h.problems.length}문제</small></span>
+        ${h.kind !== 'homework' ? (h.left ? '<span class="badge blue">시작하기</span>' : `<span class="badge green">${testScore(h)}점</span>`) : h.left ? `<span class="badge ${h.left < h.problems.length ? 'amber' : 'blue'}">${h.left}문제 남음</span>` : `<span class="badge green">${h.problems.filter((p) => p.correct).length}/${h.problems.length} 맞음</span>`}</button>`).join('') || '<p class="empty">아직 숙제가 없어요.</p>'}</div>`);
     $$('[data-hw]').forEach((b) => b.onclick = () => openHomework(b.dataset.hw));
   }
   function openHomework(id) {
     const h = M.homeworks().find((x) => x.id === id);
+    if (h.kind !== 'homework') return h.left ? openTest(h) : openTestResult(h);
     const m = modal(`<div class="modal-h"><h3>${SUBJ[h.subject]} · ${esc(h.topic)}</h3><button class="btn-icon" data-close>✕</button></div>
       <div class="modal-b"><p class="hint" style="margin-bottom:10px">답은 한 번만 낼 수 있어요.</p>${h.problems.map((p) => `<div class="sim-card" data-no="${p.no}"></div>`).join('')}</div>`, { size: 'lg', onClose: refresh });
     const draw = (p) => {
@@ -609,6 +610,39 @@
       inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) btn.click(); };
     };
     h.problems.forEach(draw);
+  }
+
+  // ---------------------------------------------------------------- 진단 평가
+  const testName = (h) => (h.kind === 'pre' ? '학기 초 평가' : '학기 말 평가');
+  const testScore = (h) => UI.score(h.problems.filter((p) => p.correct).length, h.problems.length);
+  function openTest(h) {
+    const key = `aistudy_test_${M.me().id}_${h.id}`; // 쓰던 답은 제출할 때까지 이 기기에 둔다
+    let saved = {}; try { saved = JSON.parse(localStorage.getItem(key)) || {}; } catch (e) { /* 처음부터 쓴다 */ }
+    const m = modal(`<div class="modal-h"><h3>${testName(h)} · ${esc(h.topic)}</h3><button class="btn-icon" data-close aria-label="닫기">✕</button></div>
+      <div class="modal-b"><p class="hint" style="margin-bottom:10px">모르는 문제는 비워 두세요.</p>${h.problems.map((p) => `<div class="sim-card"><p style="font-weight:600;white-space:pre-wrap">${p.no}. ${MathText.html(p.question)}</p>
+        <input class="input" style="margin-top:10px" data-a="${p.no}" maxlength="200" autocomplete="off" placeholder="답을 입력하세요" aria-label="${p.no}번 답" value="${esc(saved[p.no] || '')}"></div>`).join('')}</div>
+      <div class="modal-f"><button class="btn btn-primary btn-block" type="button" data-ok>제출하기</button></div>`, { size: 'lg', locked: true, onClose: refresh });
+    const inputs = $$('[data-a]', m.el);
+    inputs.forEach((i) => { i.oninput = () => { saved[i.dataset.a] = i.value; try { localStorage.setItem(key, JSON.stringify(saved)); } catch (e) { /* 저장하지 못해도 풀 수 있다 */ } }; });
+    const btn = $('[data-ok]', m.el);
+    btn.onclick = async () => {
+      const answers = inputs.map((i) => i.value.trim()), blank = answers.filter((a) => !a).length;
+      if (!await confirmBox('평가 제출', `${blank ? `아직 안 쓴 문제가 ${blank}개 있어요.<br>` : ''}제출하면 답을 고칠 수 없어요.`, '제출하기')) return;
+      btn.textContent = '채점하는 중...';
+      busy(btn, async () => { await M.submitTest(h.id, answers); localStorage.removeItem(key); m.close(); openTestResult(M.homeworks().find((x) => x.id === h.id)); },
+        (msg) => { btn.textContent = '제출하기'; toast(msg, true); });
+    };
+  }
+  function openTestResult(h) {
+    const n = testScore(h), up = h.preScore == null ? null : n - h.preScore, open = h.problems.some((p) => p.answer);
+    modal(`<div class="modal-h"><h3>${testName(h)} · ${esc(h.topic)}</h3><button class="btn-icon" data-close aria-label="닫기">✕</button></div>
+      <div class="modal-b"><div class="score"><b>${n}점</b><p>${h.problems.length}문제 중 ${h.problems.filter((p) => p.correct).length}개 맞았어요</p>
+        ${up == null ? '' : `<p>학기 초 ${h.preScore}점 → 학기 말 ${n}점${up > 0 ? ` <strong>${up}점 올랐어요! 🎉</strong>` : ''}</p>`}</div>
+        ${UI.areaScores([{ label: '', items: h.problems }])}
+        ${open ? h.problems.map((p) => `<div class="sim-card"><p style="font-weight:600;white-space:pre-wrap">${p.no}. ${MathText.html(p.question)}</p>
+          <div class="res ${p.correct ? 'ok' : 'no'}">${p.correct ? '맞았어요' : `내 답: ${p.userAnswer ? MathText.html(p.userAnswer) : '안 씀'} · 정답: ${MathText.html(p.answer)}`}</div>
+          <details><summary>풀이 보기</summary><div class="steps" style="margin-top:8px">${(p.steps || []).map((t, i) => `<div class="step"><span class="no">${i + 1}</span><p>${MathText.html(t)}</p></div>`).join('')}</div></details></div>`).join('')
+          : `<p class="hint" style="margin-top:14px">정답과 풀이는 마감일(${dueText(h.dueOn).replace('까지', '')})이 지나면 볼 수 있어요.</p>`}</div>`, { size: 'lg', onClose: refresh });
   }
 
   // ---------------------------------------------------------------- 오답노트

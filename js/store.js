@@ -19,6 +19,7 @@
     chat: 'AI 채팅 답변',
     recommend: '추천 학습',
     homework: '숙제 만들기',
+    diagnosis: '진단 평가 만들기',
   };
   const SUBJECTS = { math: '수학', english: '영어', science: '과학', etc: '기타' };
   const LEVELS = { elementary: '초등학교', middle: '중학교', high: '고등학교' };
@@ -108,7 +109,7 @@
   const toUsage = (u) => ({ id: u.id, studentId: u.student_id, cityCode: u.city_code, schoolId: u.school_id, feature: u.feature, points: u.points, at: ts(u.created_at), recordId: u.record_id });
   const toNote = (w) => ({ id: w.id, studentId: w.student_id, recordId: w.record_id, folder: w.folder, createdAt: ts(w.created_at), stage: w.review_stage, reviewOn: w.review_on ? String(w.review_on).slice(0, 10) : null });
 
-  const toHomework = (h) => ({ id: h.id, subject: h.subject, topic: h.topic, dueOn: String(h.due_on).slice(0, 10), createdAt: ts(h.created_at), problems: h.problems || [] });
+  const toHomework = (h) => ({ id: h.id, subject: h.subject, topic: h.topic, dueOn: String(h.due_on).slice(0, 10), createdAt: ts(h.created_at), problems: h.problems || [], kind: h.kind, preId: h.pre_id || null, preScore: h.pre_score == null ? null : h.pre_score });
 
   // ---------- 메모리 ----------
   const empty = () => ({ cities: [], schools: [], students: [], records: [], usage: [], wrongnotes: [], folders: [], settings: { prices: {}, models: {} }, chargeLog: [], everUsed: {}, teachers: [], invites: [], limits: {}, classList: [], unassigned: [], homeworks: [] });
@@ -279,7 +280,7 @@
 
   /** 기능별 집계: { total, points, solve, similar, step, chat, recommend, homework } */
   function aggregate(list) {
-    const r = { total: 0, points: 0, solve: 0, similar: 0, step: 0, chat: 0, recommend: 0, homework: 0 };
+    const r = { total: 0, points: 0, solve: 0, similar: 0, step: 0, chat: 0, recommend: 0, homework: 0, diagnosis: 0 };
     list.forEach((u) => { r.total++; r.points += u.points; r[u.feature]++; });
     return r;
   }
@@ -362,6 +363,11 @@
       const r = await ai('homework_answer', { homeworkId: id, no, answer });
       return Object.assign(db.homeworks.find((h) => h.id === id).problems.find((p) => p.no === no), r);
     },
+    /** 진단 평가 제출. answers 는 문제 순서대로, 빈칸은 '' */
+    async submitTest(id, answers) {
+      const r = await ai('test_submit', { homeworkId: id, answers }), h = db.homeworks.find((x) => x.id === id);
+      r.forEach((x) => Object.assign(h.problems.find((p) => p.no === x.no), x));
+    },
     /** 정답을 봤다고 표시한다. 다음부터는 풀이가 바로 열린다 */
     async reveal(recordId) {
       const r = Member.record(recordId);
@@ -434,19 +440,23 @@
     async claim(ids) { const n = await run(sb.rpc('teacher_claim', { p_ids: ids })); await sync(true); return n; },
     async release(ids) { const n = await run(sb.rpc('teacher_release', { p_ids: ids })); await sync(true); return n; },
     /** 목록에는 문제 수(total)와 다 한 학생 수(done)만 있다 */
-    homeworks() { return db.homeworks; },
+    homeworks() { return db.homeworks.filter((h) => h.kind === 'homework'); },
+    /** 진단 평가. 학기 초 평가마다 짝이 되는 학기 말 평가(post, 없으면 null)를 붙인다 */
+    tests() { return db.homeworks.filter((h) => h.kind === 'pre').map((h) => Object.assign({}, h, { post: db.homeworks.find((x) => x.preId === h.id) || null })); },
     /** 문제와 학생들의 답까지 받는다. 볼 때마다 새로 받아 방금 낸 답도 보인다 */
     async homework(id) {
       const [h, answers] = await Promise.all([run(sb.from('homeworks').select('*').eq('id', id).single()),
         run(sb.from('homework_answers').select('*').eq('homework_id', id).order('no'))]);
       return Object.assign(toHomework(h), { answers: answers.map((a) => ({ studentId: a.student_id, no: a.no, answer: a.answer, correct: a.is_correct })) });
     },
-    /** 한 문제만 바꾼다. mode: new | steps → { question, steps, answer } */
+    /** 진단 평가 문제 만들기. d: { subject, topic } 또는 학기 말이면 { preId } → [{ area, question, steps, answer }] */
+    makeTest(d) { return ai('test_make', d); },
+    /** 한 문제만 바꾼다. mode: new | twin | steps → { question, steps, answer } */
     redoHomework(d) { return ai('homework_redo', d); },
     /** d: { subject, topic, count, difficulty } → [{ question, steps, answer }]. 아직 내지 않은 문제 */
     makeHomework(d) { return ai('homework_make', d); },
     async giveHomework(d) { await ai('homework_give', d); await sync(true).catch(console.error); },
-    async deleteHomework(id) { await runOne(sb.from('homeworks').delete().eq('id', id)); db.homeworks = db.homeworks.filter((h) => h.id !== id); },
+    async deleteHomework(id) { await runOne(sb.from('homeworks').delete().eq('id', id)); db.homeworks = db.homeworks.filter((h) => h.id !== id && h.preId !== id); },
     async updateClass(grade, className) { await run(sb.rpc('teacher_update_class', { p_grade: grade, p_class: className })); await sync(true); },
   };
 

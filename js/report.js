@@ -77,8 +77,14 @@
     list('4. 과목별 문제 풀이', ['과목', '풀이 건수', '비율'], share(r.subjects, Store.SUBJECTS), 42);
     list('5. 학교별 이용 현황', ['학교', '등록 학생', '이용 학생', '이용 건수', '사용 포인트'], r.schools.map((s) => [s.name, `${num(s.students)}명`, `${num(s.active)}명`, `${num(s.total)}건`, `${num(s.points)}p`]), 28);
 
+    const tests = r.tests || [];
+    if (tests.length) {
+      list('6. 진단 평가 결과', ['과목', '응시 학생', '비교 학생', '학기 초 평균', '학기 말 평균', '향상'], tests.map((t) => [Store.SUBJECTS[t.subject] || t.subject, `${num(t.taken)}명`, `${num(t.both)}명`]
+        .concat(t.both ? [`${Number(t.pre).toFixed(1)}점`, `${Number(t.post).toFixed(1)}점`, `${t.post - t.pre > 0 ? '+' : ''}${(t.post - t.pre).toFixed(1)}점`] : ['-', '-', '-'])), 27);
+    }
+
     if (y > 262) { doc.addPage(); y = 24; }
-    text(['※ 등록 학교·선생님·학생 수와 현재 잔액은 발행일 기준이며, 나머지는 보고 기간 기준입니다.', '※ 처리에 실패해 포인트를 돌려준 건은 제외했습니다.'], L, y - 3, 8.5, 'normal', [90, 98, 115], { lineHeightFactor: 1.6 });
+    text(['※ 등록 학교·선생님·학생 수와 현재 잔액은 발행일 기준이며, 나머지는 보고 기간 기준입니다.', '※ 처리에 실패해 포인트를 돌려준 건은 제외했습니다.'].concat(tests.length ? ['※ 진단 평가는 100점 기준이며, 학기 초와 학기 말 평가를 모두 본 학생(비교 학생)의 평균을 비교했습니다.'] : []), L, y - 3, 8.5, 'normal', [90, 98, 115], { lineHeightFactor: 1.6 });
 
     const pages = doc.getNumberOfPages();
     for (let i = 1; i <= pages; i++) { doc.setPage(i); text(`${i} / ${pages}`, 105, 287, 8.5, 'normal', [90, 98, 115], { align: 'center' }); }

@@ -280,3 +280,12 @@ label.ritem{cursor:pointer}
 .modal .slip{padding:10px;font-size:12.5px}
 .modal .slip strong{font-size:13.5px;letter-spacing:0}
 .modal .slip small{display:none}
+.three{grid-template-columns:repeat(3,1fr)}
+.score{text-align:center;padding:14px;margin-bottom:14px;border-radius:14px;background:var(--input-bg)}
+.score>b{font-size:26px}.score p{font-size:13.5px;color:var(--text-2);margin-top:4px}.score strong{color:#15803d}
+.area{margin-bottom:14px}.area>b{font-size:14px}
+.bar-row{display:flex;align-items:center;gap:8px;margin-top:6px}
+.bar-row small{flex:none;font-size:12px;color:var(--text-2)}
+.bar-row .bar{flex:1;height:10px;border-radius:999px;background:var(--line-2);overflow:hidden}
+.bar-row .bar i{display:block;height:100%;border-radius:999px;background:var(--primary)}
+.bar-row em{flex:none;width:44px;text-align:right;font-style:normal;font-weight:600;font-size:13px}
