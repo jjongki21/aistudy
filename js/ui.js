@@ -123,7 +123,7 @@
   /** 비밀번호 변경 창 (학생·관리자 공용). change(현재, 새 비밀번호) */
   function passwordModal(change) {
     const m = modal(`<div class="modal-h"><h3>비밀번호 변경</h3><button class="btn-icon" data-close>✕</button></div>
-      <form class="modal-b" data-f novalidate><p class="hint" style="margin-bottom:14px">현재 비밀번호를 확인한 뒤 변경해요. 다른 기기에서는 로그아웃돼요.</p>
+      <form class="modal-b" data-f novalidate><p class="hint" style="margin-bottom:14px">변경하면 다른 기기에서는 로그아웃돼요.</p>
         <div class="field"><label>현재 비밀번호</label><input class="input" type="password" name="cur" autocomplete="current-password"></div>
         <div class="field"><label>새 비밀번호</label><input class="input" type="password" name="n1" placeholder="8자 이상, 영문/숫자/특수문자 중 2종류 이상" autocomplete="new-password"></div>
         <div class="field"><label>새 비밀번호 확인</label><input class="input" type="password" name="n2" autocomplete="new-password"></div>

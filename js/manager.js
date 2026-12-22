@@ -123,7 +123,7 @@
         <div class="card"><div class="card-h"><h3>최근 30일 시스템 AI 사용 트래픽</h3></div><div class="card-b"><div id="ch-traffic" style="height:300px"></div></div></div>
         <div class="card"><div class="card-h"><h3>지자체별 포인트 점유율</h3></div><div class="card-b"><div id="ch-share"></div><div id="lg-share"></div></div></div>
       </div>
-      <div class="card"><div class="card-h"><h3>포인트 소진 속도 경보 <small>최근 30일 소진 속도 기준 잔여 예상일 - 재계약 영업 우선순위 참고용</small></h3></div>
+      <div class="card"><div class="card-h"><h3>포인트 소진 속도 경보 <small>최근 30일 기준</small></h3></div>
         ${d.burn.sort((a, b) => (a.days ?? 1e9) - (b.days ?? 1e9)).map((b) => `<div class="alert-row ${b.level}"><b>${esc(b.city.name)}</b><span>잔액 ${num(b.city.balance)}p · 30일간 ${num(b.spent)}p 소진</span><span class="badge ${burnLabel[b.level][1]}">${burnLabel[b.level][0]}${b.days != null ? ` (약 ${b.days.toFixed(1)}일)` : ''}</span></div>`).join('')}
       </div>`);
     Charts.line($('#ch-traffic'), d.traffic, { height: 300, every: 3 });
@@ -135,7 +135,7 @@
   // ---------------------------------------------------------------- 학교 현황
   function pageSchools() {
     shell('schooloverview', '학교 현황', '전체 학교', `
-      <div class="card"><div class="card-h"><h3>전체 지자체 학교 현황<br><small>소속 지자체와 무관하게 전체 학교의 학생수·이번 달 사용량을 한눈에 모니터링합니다.</small></h3><input class="input search" id="q" placeholder="지자체/학교명 검색"></div><div id="t"></div></div>`);
+      <div class="card"><div class="card-h"><h3>전체 지자체 학교 현황</h3><input class="input search" id="q" placeholder="지자체/학교명 검색"></div><div id="t"></div></div>`);
     table($('#t'), [
       { key: 'cityName', label: '지자체', sort: (r) => r.cityName },
       { key: 'name', label: '학교명', sort: (r) => r.name },
@@ -168,7 +168,6 @@
   // ---------------------------------------------------------------- 관리자 계정
   function pageCityAdmin() {
     shell('cityadmin', '지자체 관리', '지자체 등록·상태', `
-      <div class="notice">지자체 담당자용 로그인 계정과 지자체 삭제는 아직 연결되지 않았어요.</div>
       <div class="row c-4-8">
         <form class="card" id="f" novalidate><div class="card-h"><h3>지자체 신규 등록</h3></div><div class="card-b">
           <div class="field"><label>지자체 코드</label><input class="input" name="code" placeholder="예) pohang"></div>
@@ -451,11 +450,10 @@
     };
   }
 
-  // ---------------------------------------------------------------- AI 포인트 단가 (기존 사이트는 오류 페이지 — 새로 설계)
+  // ---------------------------------------------------------------- AI 포인트 단가
   function pagePrices() {
     const s = A.settings();
     shell('systemsettings', '시스템 설정', 'AI 포인트 단가', `
-      <div class="notice">기존 사이트에서 이 페이지는 오류로 열리지 않아 새로 설계했어요. 기능별 1회 호출 시 지자체 잔액에서 차감되는 포인트입니다.</div>
       <form class="card" id="f"><div class="card-h"><h3>기능별 포인트 단가</h3></div><div class="card-b">
         <div class="price-grid">${Object.entries(FEAT).map(([k, v]) => `
           <div class="price-item"><span class="label">${v}</span><div class="unit"><input class="input" type="number" min="0" step="1" name="${k}" value="${s.prices[k]}"><b>p</b></div><small class="hint">1회당</small></div>`).join('')}</div>
@@ -480,11 +478,10 @@
     sim();
   }
 
-  // ---------------------------------------------------------------- AI 모델 관리 (기존 사이트는 오류 페이지 — 새로 설계)
+  // ---------------------------------------------------------------- AI 모델 관리
   function pageModels() {
     const cur = A.settings().models;
     shell('aimodelsetting', '시스템 설정', 'AI 모델 관리', `
-      <div class="notice">기존 사이트에서 이 페이지는 오류로 열리지 않아 새로 설계했어요. 여기서 고른 모델이 다음 요청부터 바로 사용돼요.</div>
       <form class="card" id="f"><div class="card-h"><h3>기능별 사용 모델</h3></div><div class="card-b">
         <div class="price-grid">${Object.entries(FEAT).map(([k, v]) => `
           <div class="price-item"><span class="label">${v}</span><select class="select" name="${k}">${Store.MODELS.map((m) => `<option value="${m.id}" ${cur[k] === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select></div>`).join('')}</div>
@@ -500,9 +497,8 @@
   // ---------------------------------------------------------------- 가입 코드
   function pageSignupCode() {
     shell('signupcode', '시스템 설정', '가입 코드', `
-      <div class="notice">이 코드를 아는 사람만 회원가입할 수 있어요. 코드를 바꾸면 이전 코드로는 가입할 수 없고, 이미 가입한 학생에게는 영향이 없어요.</div>
       <form class="card" id="f" novalidate><div class="card-h"><h3>현재 가입 코드</h3></div><div class="card-b">
-        <div class="field"><label for="code">영문/숫자 6~20자</label><input class="input" id="code" maxlength="20" autocomplete="off" placeholder="불러오는 중..." disabled></div>
+        <div class="field"><label for="code">영문/숫자 6~20자</label><input class="input" id="code" maxlength="20" autocomplete="off" placeholder="불러오는 중..." disabled><span class="hint">바꾸면 이전 코드로는 가입할 수 없어요.</span></div>
         <div class="err" id="e"></div>
         <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn btn-outline" type="button" id="new">무작위 코드 만들기</button><button class="btn btn-primary" type="submit">저장</button></div>
       </div></form>`);

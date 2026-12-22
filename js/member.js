@@ -59,7 +59,7 @@
         </div>
       </header>
       <main class="page">${inner}</main>
-      <footer class="footer"><span>${esc(sc.name)} AI 학습 지원 시스템 · 초·중·고 학생 자기주도 학습 플랫폼</span><span>안전한 학습 환경 · 개인 맞춤형 AI 풀이 · 버전 ${UI.VERSION}</span></footer>`;
+      <footer class="footer"><span>${esc(sc.name)} AI 학습 지원 시스템</span><span>버전 ${UI.VERSION}</span></footer>`;
 
     $$('[data-dd]').forEach((dd) => {
       $('button', dd).addEventListener('click', (e) => { e.stopPropagation(); const o = dd.classList.contains('open'); closeMenus(); if (!o) dd.classList.add('open'); });
@@ -343,7 +343,7 @@
     } else {
       let subject = 'math';
       body.innerHTML = `
-        <p class="hint" style="margin-bottom:8px">문제를 입력하다가 수식이 필요한 자리에서, 아래 수식칸에 입력 후 "삽입"을 눌러주세요.</p>
+        <p class="hint" style="margin-bottom:8px">수식은 아래 칸에 쓰고 "삽입"을 누르세요.</p>
         <textarea class="textarea" data-q placeholder="예) 3x + 5 = 11 일 때 x의 값을 구하시오."></textarea>
         <div class="chips">${['math', 'english', 'science'].map((s) => `<button type="button" class="chip ${s === subject ? 'on' : ''}" data-s="${s}">${SUBJ[s]}</button>`).join('')}</div>
         <span class="label">수식 작성</span>
@@ -378,7 +378,7 @@
   // ---------------------------------------------------------------- 사진/입력 모달
   function openPhoto() {
     const m = modal(`<div class="modal-h"><h3>사진으로 문제 올리기</h3><button class="btn-icon" data-close>✕</button></div>
-      <div class="modal-b"><p class="hint" style="margin-bottom:12px">문제 사진을 찍거나 업로드하면 AI가 내용을 분석해 풀이를 제공해요.</p><div data-c></div></div>`);
+      <div class="modal-b"><div data-c></div></div>`);
     renderComposer($('[data-c]', m.el), 'photo', m.close);
   }
   function openInput() {
@@ -387,7 +387,7 @@
   }
   function openPhotoPreview(url, onDone) {
     const m = modal(`<div class="modal-h"><h3>이 사진이 맞나요?</h3><button class="btn-icon" data-close>✕</button></div>
-      <div class="modal-b"><p class="hint" style="margin-bottom:12px">이 사진으로 AI 풀이를 시작할게요. 다른 사진이라면 다시 올려주세요.</p>
+      <div class="modal-b">
         <img class="preview-img" src="${url}" alt="업로드한 문제 사진">
         <div class="field" style="margin-top:14px"><label>문제 텍스트 (선택)</label><input class="input" data-t placeholder="예) 3번 문제만 풀어 주세요"></div>
       </div>
@@ -506,7 +506,7 @@
 
   function openFollowUp(parent) {
     const m = modal(`<div class="modal-h"><h3>어떻게 질문할까요?</h3><button class="btn-icon" data-close>✕</button></div>
-      <div class="modal-b"><p class="hint" style="margin-bottom:14px">새로운 문제를 사진으로 올리거나 직접 입력할 수 있어요.</p>
+      <div class="modal-b">
       <div class="row-btns" style="margin:0"><button class="btn btn-outline" data-p>📷 사진으로 올리기</button><button class="btn btn-primary" data-i>✎ 직접 입력하기</button></div></div>`);
     $('[data-p]', m.el).onclick = () => { m.close(); parent.close(); openPhoto(); };
     $('[data-i]', m.el).onclick = () => { m.close(); parent.close(); openInput(); };
@@ -537,7 +537,7 @@
       b.innerHTML = list.map((p, i) => `
         <div class="sim-card" data-i="${i}"><p style="font-weight:600;white-space:pre-wrap">${i + 1}. ${MathText.html(p.question)}</p>
           <div class="mathbar" style="margin-top:10px"><input class="input" placeholder="숫자로 입력하세요 (객관식은 보기 번호)"><button class="btn btn-primary btn-sm">채점</button></div>
-          <div class="res"></div></div>`).join('') + '<p class="hint">채점 결과는 이 창에서만 확인돼요. 다시 만들면 새 문제가 나와요.</p>';
+          <div class="res"></div></div>`).join('');
       $$('[data-i]', b).forEach((card) => {
         const p = list[card.dataset.i];
         const inp = $('input', card), res = $('.res', card);
@@ -564,20 +564,20 @@
 
     if (code === 'all') {
       shell('subject', `
-        <div class="page-h"><div class="grow"><h1>전체 학습 기록</h1><p>지금까지 AI로 학습한 모든 과목의 기록을 최신순으로 모아볼 수 있어요.</p></div><a class="btn btn-outline btn-sm" href="#/main">← 대시보드로</a></div>
+        <div class="page-h"><div class="grow"><h1>전체 학습 기록</h1></div><a class="btn btn-outline btn-sm" href="#/main">← 대시보드로</a></div>
         <div class="card" style="display:flex;align-items:center;gap:10px;padding:14px 18px;margin-bottom:16px"><small style="color:var(--text-2)">개별 학습방으로 이동</small>
           <a class="chip" href="#/subject/math">수학 학습방</a><a class="chip" href="#/subject/english">영어 학습방</a><a class="chip" href="#/subject/science">과학 학습방</a></div>
         <div class="rgrid" data-grid></div><div style="text-align:center;margin-top:18px" data-morebox></div>`);
     } else {
       const units = M.unitsFor(me, code);
       shell('subject', `
-        <div class="page-h"><div class="grow"><h1>${SUBJ[code]} 학습방</h1><p>지금까지 AI로 학습한 ${SUBJ[code]} 기록을 단원별로 모아볼 수 있어요.</p></div><a class="btn btn-outline btn-sm" href="#/main">← 대시보드로</a></div>
-        <div class="grid g-units">
-          <div class="card" style="padding:12px"><div class="side-units" data-units>
+        <div class="page-h"><div class="grow"><h1>${SUBJ[code]} 학습방</h1></div><a class="btn btn-outline btn-sm" href="#/main">← 대시보드로</a></div>
+        <div class="grid${units.length ? ' g-units' : ''}">
+          <div class="card" style="padding:12px" ${units.length ? '' : 'hidden'}><div class="side-units" data-units>
             <button class="on" data-u="">전체 보기</button>
-            ${units.length ? units.map((u) => `<button data-u="${u.id}">${esc(u.name)}<small>${u.grade}학년 ${u.semester ? u.semester + '학기' : ''}</small></button>`).join('') : '<p class="hint" style="padding:10px">학년 정보에 맞는 단원 데이터가 아직 없어요.</p>'}
+            ${units.length ? units.map((u) => `<button data-u="${u.id}">${esc(u.name)}<small>${u.grade}학년 ${u.semester ? u.semester + '학기' : ''}</small></button>`).join('') : ''}
           </div></div>
-          <div><p class="label" style="margin-bottom:10px" data-ulabel>전체 보기</p><div class="rgrid r-3" data-grid></div><div style="text-align:center;margin-top:18px" data-morebox></div></div>
+          <div><p class="label" style="margin-bottom:10px" data-ulabel ${units.length ? '' : 'hidden'}>전체 보기</p><div class="rgrid r-3" data-grid></div><div style="text-align:center;margin-top:18px" data-morebox></div></div>
         </div>`);
       $$('[data-u]').forEach((b) => b.onclick = () => {
         $$('[data-u]').forEach((x) => x.classList.toggle('on', x === b));
@@ -614,7 +614,7 @@
     const me = requireLogin(); if (!me) return;
     let period = 'month';
     shell('report', `
-      <div class="page-h"><div class="grow"><h1>학습 리포트</h1><p>기간별 학습 현황과 과목별 비중을 한눈에 확인할 수 있어요.</p></div><a class="btn btn-outline btn-sm" href="#/main">← 대시보드로</a></div>
+      <div class="page-h"><div class="grow"><h1>학습 리포트</h1></div><a class="btn btn-outline btn-sm" href="#/main">← 대시보드로</a></div>
       <div class="ftabs" data-per><button data-p="day">일간</button><button data-p="week">주간</button><button data-p="month" class="on">월간</button></div>
       <div class="grid g-3" data-kpi></div>
       <div class="grid g-2" style="margin-top:18px">
@@ -650,7 +650,7 @@
     const me = requireLogin(); if (!me) return;
     let folder = '전체';
     shell('wrongnote', `
-      <div class="page-h"><div class="grow"><h1>오답노트</h1><p>AI 풀이 중 저장한 문제를 폴더별로 모아 복습할 수 있어요.</p></div><a class="btn btn-outline btn-sm" href="#/main">← 대시보드로</a></div>
+      <div class="page-h"><div class="grow"><h1>오답노트</h1></div><a class="btn btn-outline btn-sm" href="#/main">← 대시보드로</a></div>
       <div class="ftabs" data-tabs></div><div class="grid g-2" data-list></div>`);
     function draw() {
       const notes = M.wrongNotes(me.id);
@@ -692,7 +692,7 @@
     const sc = Store.school(me.schoolId);
     let level = sc.level;
     shell('', `
-      <div class="page-h"><div class="grow"><h1>개인정보 변경</h1><p>가입 시 입력한 정보를 확인하고 수정할 수 있어요.</p></div><a class="btn btn-outline btn-sm" href="#/main">← 대시보드로</a></div>
+      <div class="page-h"><div class="grow"><h1>개인정보 변경</h1></div><a class="btn btn-outline btn-sm" href="#/main">← 대시보드로</a></div>
       <form class="card" style="max-width:500px;margin:0 auto" id="f" novalidate>
         <h3 style="font-size:14px;margin-bottom:14px">기본 정보</h3>
         <div class="field"><label>아이디<span class="req">*</span></label><input class="input" value="${esc(me.loginId)}" readonly><span class="hint">아이디는 변경할 수 없어요.</span></div>
