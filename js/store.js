@@ -59,6 +59,7 @@
     INVALID_AMOUNT: '충전량을 1 이상 입력하세요.',
     STUDENT_LIMIT: '한 선생님이 등록할 수 있는 학생 수를 넘었어요.',
     INVALID_GRADE: '학년을 확인해 주세요.',
+    REGION_TAKEN: '이미 서비스 중인 지자체예요.',
   };
   /** 쿼리 실행: 실패하면 사용자용 메시지로 예외 */
   async function run(query, messages) {
@@ -460,19 +461,22 @@
       const row = await runOne(sb.from('schools').update({ monthly_limit: limit || null }).eq('id', id));
       Object.assign(school(id), toSchool(row));
     },
-    /** 전국 시·군·구 → [{ sido, sigungu, schools, city_code(서비스 중이면) }] */
-    regions() { return all(() => sb.rpc('manager_regions').order('sido').order('sigungu')); },
-    searchSchools(q) { return run(sb.rpc('manager_search_schools', { p_q: q })); },
-    /** 서비스 지역 추가 → 등록된 학교 수. regions: 이름이 겹치는 지역을 가리는 데 쓴다 */
+    /** 전국 지자체 → [{ sido, sigungu('전체'면 시·도 전체, 세종은 ''), schools, state, title, search }] */
+    async regions() {
+      const list = await all(() => sb.rpc('manager_regions').order('sido').order('sigungu'));
+      list.forEach((r) => { r.title = `${r.sido} ${r.sigungu}`.trim(); r.search = `${r.title} ${shortSido(r.sido)} ${r.sigungu}`; });
+      return list.sort((a, b) => a.sido.localeCompare(b.sido) || (b.sigungu === '전체') - (a.sigungu === '전체') || a.sigungu.localeCompare(b.sigungu));
+    },
+    /** 지자체 추가 → 등록된 학교 수. regions: 이름이 겹치는 지역을 가리는 데 쓴다 */
     async addRegion(r, regions, logo) {
-      const same = regions.filter((x) => x.sigungu === r.sigungu).length > 1, short = shortSido(r.sido);
-      const name = !r.sigungu ? short : same || /구$/.test(r.sigungu) ? `${short} ${r.sigungu}` : r.sigungu;
-      const base = romanize(r.sigungu ? r.sigungu.replace(/(..)[시군구]$/, '$1') : short) || 'region';
+      const whole = r.sigungu === '전체', same = regions.filter((x) => x.sigungu === r.sigungu).length > 1, short = shortSido(r.sido);
+      const name = whole ? r.sido : !r.sigungu ? short : same || /구$/.test(r.sigungu) ? `${short} ${r.sigungu}` : r.sigungu;
+      const base = romanize(r.sigungu && !whole ? r.sigungu.replace(/(..)[시군구]$/, '$1') : short) || 'region';
       const used = new Set(db.cities.map((c) => c.code));
       let code = base;
       if (used.has(code)) code = `${base}-${romanize(short)}`;
       for (let i = 2; used.has(code); i++) code = `${base}-${i}`;
-      const n = await run(sb.rpc('manager_add_region', { p_sido: r.sido, p_sigungu: r.sigungu, p_code: code, p_name: name, p_logo: logo || '' }), { 23505: '이미 추가한 지역이에요.' });
+      const n = await run(sb.rpc('manager_add_region', { p_sido: r.sido, p_sigungu: r.sigungu, p_code: code, p_name: name, p_logo: logo || '' }), { 23505: '이미 추가한 지자체예요.' });
       await sync(true);
       return { name, schools: n };
     },

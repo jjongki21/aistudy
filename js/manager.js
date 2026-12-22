@@ -13,7 +13,7 @@
 
   const MENU = [
     { key: 'dashboard', label: '대시보드', ico: '◉' },
-    { key: 'city', label: '지자체 관리', ico: '▦', items: [['schooloverview', '학교 현황'], ['cityadmin', '지역 추가·상태'], ['citycontract', '포인트·계약']] },
+    { key: 'city', label: '지자체 관리', ico: '▦', items: [['schooloverview', '학교 현황'], ['cityadmin', '지자체 추가·상태'], ['citycontract', '포인트·계약']] },
     { key: 'accounts', label: '계정 발급', ico: '✎', items: [['invites', '학교 초대 코드'], ['teachers', '선생님'], ['limits', '이용 한도']] },
     { key: 'stats', label: '통계', ico: '▥', items: [['citystats', '지자체별 통계'], ['schoolstats', '학교별 통계'], ['studentstats', '학생별 통계'], ['learningstats', '학습 통계']] },
     { key: 'curriculum', label: '교육과정 관리', ico: '▤', items: [['curriculumunit', '단원 관리']] },
@@ -175,13 +175,13 @@
 
   // ---------------------------------------------------------------- 관리자 계정
   function pageCityAdmin() {
-    shell('cityadmin', '지자체 관리', '지역 추가·상태', `
+    shell('cityadmin', '지자체 관리', '지자체 추가·상태', `
       <div class="row c-4-8">
-        <form class="card" id="f" novalidate><div class="card-h"><h3>서비스 지역 추가</h3></div><div class="card-b">
-          <div class="field"><label for="rq">전국 지역·학교 검색</label><input class="input" id="rq" autocomplete="off" placeholder="예) 수성구, 구미초등학교"></div>
+        <form class="card" id="f" novalidate><div class="card-h"><h3>지자체 추가</h3></div><div class="card-b">
+          <div class="field"><label for="rq">전국 지자체 검색</label><input class="input" id="rq" autocomplete="off" placeholder="예) 경상북도, 구미시, 수성구"></div>
           <div id="rl" class="region-list"></div>
           <div id="pick" hidden>
-            <div class="field"><label>추가할 지역</label><b id="pn"></b></div>
+            <div class="field"><label>추가할 지자체</label><b id="pn"></b></div>
             <div class="field"><label>로고 이미지 (선택)</label><input class="input" type="file" name="logo" accept="image/png,image/jpeg"></div>
             <button class="btn btn-primary btn-block">추가</button></div>
           <div class="err" id="e"></div></div></form>
@@ -200,7 +200,6 @@
     });
     draw();
     let regions = null, picked = null, turn = 0;
-    const full = (r) => `${r.sido} ${r.sigungu}`.trim();
     const search = async () => {
       const my = ++turn, q = $('#rq').value.trim().replace(/\s+/g, ' ');
       picked = null; $('#pick').hidden = true; $('#e').textContent = '';
@@ -208,14 +207,12 @@
       try {
         regions = regions || await A.regions();
         if (!regions.length) { if (my === turn) $('#e').textContent = '학교 현황에서 학교 목록 불러오기를 먼저 눌러 주세요.'; return; }
-        const schools = await A.searchSchools(q);
         if (my !== turn || !$('#rl')) return;
-        const items = regions.filter((r) => full(r).includes(q)).slice(0, 30).map((r) => ({ r, title: full(r), sub: `학교 ${r.schools}곳` }))
-          .concat(schools.map((s) => ({ r: regions.find((x) => x.sido === s.sido && x.sigungu === s.sigungu), title: s.name, sub: `${full(s)} ${s.region}` })));
-        $('#rl').innerHTML = items.length ? items.map((x, i) => `<button type="button" data-i="${i}" ${x.r.city_code ? 'disabled' : ''}><span><b>${esc(x.title)}</b><small>${esc(x.sub)}</small></span>${x.r.city_code ? '<span class="badge green">서비스 중</span>' : ''}</button>`).join('') : '<p class="hint">검색 결과가 없어요.</p>';
+        const items = regions.filter((r) => q.split(' ').every((w) => r.search.includes(w)));
+        $('#rl').innerHTML = items.length ? items.map((r, i) => `<button type="button" data-i="${i}" ${r.state ? 'disabled' : ''}><span><b>${esc(r.title)}</b><small>학교 ${num(r.schools)}곳</small></span>${r.state ? `<span class="badge green">${r.state === 'active' ? '서비스 중' : '시·도 전체에 포함'}</span>` : ''}</button>`).join('') : '<p class="hint">검색 결과가 없어요.</p>';
         $$('#rl [data-i]').forEach((b) => b.onclick = () => {
-          picked = items[b.dataset.i].r;
-          $('#pn').textContent = `${full(picked)} (학교 ${picked.schools}곳)`; $('#pick').hidden = false; $('#rl').innerHTML = '';
+          picked = items[b.dataset.i];
+          $('#pn').textContent = `${picked.title} (학교 ${num(picked.schools)}곳)`; $('#pick').hidden = false; $('#rl').innerHTML = '';
         });
       } catch (err) { if (my === turn && $('#e')) $('#e').textContent = err.message; }
     };
@@ -225,7 +222,7 @@
       e.preventDefault(); if (!picked) return search();
       const region = picked, file = e.target.elements.logo.files[0]; let logo = '';
       if (file) { if (file.size > 2 * 1024 * 1024) return ($('#e').textContent = '로고는 2MB 이하만 가능해요.'); logo = await UI.shrinkImage(await UI.readFileAsDataURL(file), 300); }
-      busy($('#f .btn-block'), async () => { const r = await A.addRegion(region, regions, logo); toast(`${r.name} 학교 ${r.schools}곳을 추가했어요. 포인트·계약에서 계약을 시작해 주세요.`); if (location.hash === '#/cityadmin') pageCityAdmin(); }, (msg) => { $('#e').textContent = msg; });
+      busy($('#f .btn-block'), async () => { const r = await A.addRegion(region, regions, logo); toast(`추가했어요: ${r.name}. 포인트·계약에서 계약을 시작해 주세요.`); if (location.hash === '#/cityadmin') pageCityAdmin(); }, (msg) => { $('#e').textContent = msg; });
     };
   }
 
@@ -531,13 +528,13 @@
       <div class="card"><div class="card-h"><h3>학교 초대 코드</h3><input class="input search" id="q" placeholder="지자체/학교명 검색"></div><div id="t"></div></div>`);
     table($('#t'), [
       { key: 'cityName', label: '지자체', sort: (r) => r.cityName },
-      { key: 'name', label: '학교', sort: (r) => r.school.name, render: (r) => esc(r.school.name) },
+      { key: 'name', label: '학교', sort: (r) => r.school.name, render: (r) => `${esc(r.school.name)} <small style="color:var(--text-3)">${esc(r.school.region)}</small>` },
       { key: 'code', label: '초대 코드', render: (r) => `<b style="font-family:Consolas,monospace;letter-spacing:.5px">${prettyCode(r.code)}</b>` },
       { key: 'teachers', label: '선생님', sort: (r) => r.teachers, render: (r) => `${r.teachers} / ${r.teacherLimit}명` },
       { key: 'active', label: '상태', render: (r) => !r.contractOk ? '<span class="badge red">계약 없음</span>' : r.active ? '<span class="badge green">등록 가능</span>' : '<span class="badge gray">등록 닫힘</span>' },
       { key: 'act', label: '', render: (r) => `<button class="btn btn-soft btn-sm" data-cp="${r.schoolId}">안내문 복사</button> <button class="btn btn-outline btn-sm" data-ed="${r.schoolId}">관리</button>` },
     ], A.inviteRows(), {
-      search: $('#q'), searchText: (r) => r.cityName + r.school.name,
+      search: $('#q'), searchText: (r) => r.cityName + r.school.name + r.school.region,
       onDraw: (el) => {
         $$('[data-cp]', el).forEach((b) => b.onclick = () => copyInvite(Number(b.dataset.cp)));
         $$('[data-ed]', el).forEach((b) => b.onclick = () => openInvite(Number(b.dataset.ed)));
