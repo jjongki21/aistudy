@@ -15,6 +15,31 @@
     setTimeout(() => t.remove(), 2600);
   }
 
+  // 주소창·하단 바·키보드를 뺀, 실제로 보이는 영역을 재서 팝업 크기에 쓴다 (common.css의 .modal-back)
+  const vv = global.visualViewport;
+  function fitViewport() {
+    if (vv.scale > 1.01) return; // 손가락으로 확대 중일 때는 그대로 둔다
+    const st = document.documentElement.style;
+    st.setProperty('--vv-top', `${vv.offsetTop}px`);
+    st.setProperty('--vv-h', `${vv.height}px`);
+  }
+  if (vv) { fitViewport(); vv.addEventListener('resize', fitViewport); vv.addEventListener('scroll', fitViewport); }
+
+  // 브라우저가 저장해 둔 예전 화면이면 새 버전으로 다시 연다. 화면을 고쳐 올릴 때 html의 app-version과 ?v= 숫자를 함께 올린다
+  const VERSION = document.querySelector('meta[name="app-version"]').content;
+  async function checkVersion() {
+    if (location.protocol !== 'https:' || document.querySelector('.modal-back') || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
+    try {
+      const html = await (await fetch(`${location.pathname}?t=${Date.now()}`, { cache: 'no-store' })).text();
+      const latest = (html.match(/name="app-version" content="(\d+)"/) || [])[1];
+      if (!latest || Number(latest) <= Number(VERSION) || sessionStorage.getItem('aistudy_reload') === latest || document.querySelector('.modal-back')) return;
+      sessionStorage.setItem('aistudy_reload', latest); // 같은 버전으로 반복해서 새로 열지 않게
+      location.replace(`${location.pathname}?v=${latest}${location.hash}`);
+    } catch (e) { /* 확인하지 못하면 지금 화면을 그대로 쓴다 */ }
+  }
+  checkVersion();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
+
   /** 모달 열기. html: 내부 마크업(modal-h/b/f 포함). 반환: { el, close } */
   function modal(html, opts) {
     opts = opts || {};
@@ -131,5 +156,5 @@
     });
   }
 
-  global.UI = { $, $$, toast, modal, confirmBox, router, go, busy, readFileAsDataURL, shrinkImage, checkPw, passwordModal };
+  global.UI = { VERSION, $, $$, toast, modal, confirmBox, router, go, busy, readFileAsDataURL, shrinkImage, checkPw, passwordModal };
 })(window);
