@@ -364,7 +364,7 @@
     table($('#t'), [
       { key: 'at', label: '일시', render: (r) => fmtDateTime(r.createdAt) },
       { key: 's', label: '과목', render: (r) => SUBJ[r.subject] },
-      { key: 'q', label: '질문', cls: 'wrap', render: (r) => esc(r.question.slice(0, 80)) },
+      { key: 'q', label: '질문', cls: 'wrap', render: (r) => esc(MathText.text(r.question).slice(0, 80)) },
     ], d.records, { empty: '이번 달 학습 기록이 없습니다.' });
   }
 

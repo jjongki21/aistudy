@@ -219,3 +219,4 @@
 .mobile-nav a{padding:10px;border-radius:10px;font-weight:600}
 .mobile-nav a.on{background:var(--primary-soft);color:var(--primary)}
 @media (max-width:640px){.q-box img{max-height:36vh}}
+.step p,.q-box p,.bubble{line-height:1.75}

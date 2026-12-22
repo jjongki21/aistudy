@@ -72,7 +72,7 @@
 
   function recordItem(r, showDate) {
     return `<button class="ritem" data-rec="${r.id}">${subjIcon(r.subject)}
-      <span class="rtxt"><b>${esc(r.question)}</b><small>${fmtDateTime(r.createdAt)}${showDate ? ' · ' + daysAgo(r.createdAt) : ''}</small></span>
+      <span class="rtxt"><b>${esc(MathText.text(r.question))}</b><small>${fmtDateTime(r.createdAt)}${showDate ? ' · ' + daysAgo(r.createdAt) : ''}</small></span>
       ${showDate ? '' : `<span class="ago">${daysAgo(r.createdAt)}</span>`}</button>`;
   }
   function bindRecords(root) {
@@ -412,12 +412,12 @@
     const me = M.me();
     const m = modal(`<div class="modal-h"><span class="avatar" style="border-radius:9px">✦</span><h3>AI 단계별 풀이</h3><button class="btn-icon" data-close>✕</button></div><div class="modal-b" data-b></div>`, { size: 'lg', onClose: refresh });
     const b = $('[data-b]', m.el);
-    const qbox = () => `<div class="q-box"><span class="label">질문 · ${SUBJ[r.subject]}</span>${r.image ? `<img src="${r.image}" alt="업로드한 문제 사진">` : ''}<p>${esc(r.question)}</p></div>`;
+    const qbox = () => `<div class="q-box"><span class="label">질문 · ${SUBJ[r.subject]}</span>${r.image ? `<img src="${r.image}" alt="업로드한 문제 사진">` : ''}<p>${MathText.html(r.question)}</p></div>`;
 
     function solution() {
       b.innerHTML = `${qbox()}
-        <div class="steps">${r.steps.map((s, i) => `<div class="step"><span class="no">${i + 1}</span><p>${esc(s)}</p></div>`).join('')}</div>
-        <div class="answer"><small>정답</small><b>${esc(r.answer)}</b></div>
+        <div class="steps">${r.steps.map((s, i) => `<div class="step"><span class="no">${i + 1}</span><p>${MathText.html(s)}</p></div>`).join('')}</div>
+        <div class="answer"><small>정답</small><b>${MathText.html(r.answer)}</b></div>
         <div class="sol-actions">
           <button class="btn btn-outline" data-a="note">📒 오답노트에 저장</button>
           <button class="btn btn-outline" data-a="chat">💬 이 문제로 대화하기</button>
@@ -457,7 +457,7 @@
       inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
       inp.focus();
     }
-    const bubble = (x) => `<div class="bubble ${x.role}">${esc(x.text)}</div>`;
+    const bubble = (x) => `<div class="bubble ${x.role}">${MathText.html(x.text)}</div>`;
 
     async function similar() {
       b.innerHTML = `<div class="loading"><div class="spinner"></div><p><b>AI가 유사문제를 만들고 있어요...</b><br><small>조금 시간이 걸릴 수 있어요. 잠시만 기다려 주세요.</small></p></div>`;
@@ -467,7 +467,7 @@
       } catch (e) { toast(e.message, true); solution(); }
     }
     function simView(s) {
-      b.innerHTML = `<div class="q-box"><span class="label">유사문제</span><p>${esc(s.question)}</p></div>
+      b.innerHTML = `<div class="q-box"><span class="label">유사문제</span><p>${MathText.html(s.question)}</p></div>
         <div class="field"><label>내 답</label><div class="mathbar"><input class="input" data-ans placeholder="답을 입력하세요" value="${esc(s.userAnswer || '')}"><button class="btn btn-primary" data-chk>채점하기</button></div></div>
         <div data-res></div>
         <div style="display:flex;gap:8px;margin-top:12px"><button class="btn btn-outline" data-back>← 풀이로 돌아가기</button><button class="btn btn-soft" data-again>다른 유사문제</button></div>`;
@@ -476,8 +476,8 @@
       const showRes = (x) => {
         $('[data-res]', b).innerHTML = `<div class="answer" style="background:${x.correct ? '#ecfdf5' : '#fef2f2'};border-color:${x.correct ? '#a7f3d0' : '#fecaca'}">
           <small style="color:${x.correct ? '#16a34a' : '#dc2626'}">${x.correct ? '정답이에요! 🎉' : '아쉬워요, 다시 확인해 볼까요?'}</small>
-          <b>정답: ${esc(x.answer)}</b></div>
-          <div class="steps" style="margin-top:10px">${(x.steps || []).map((t, i) => `<div class="step"><span class="no">${i + 1}</span><p>${esc(t)}</p></div>`).join('')}</div>`;
+          <b>정답: ${MathText.html(x.answer)}</b></div>
+          <div class="steps" style="margin-top:10px">${(x.steps || []).map((t, i) => `<div class="step"><span class="no">${i + 1}</span><p>${MathText.html(t)}</p></div>`).join('')}</div>`;
       };
       const lock = () => { $('[data-chk]', b).disabled = true; $('[data-ans]', b).readOnly = true; };
       if (s.correct != null) { showRes(s); lock(); }
@@ -490,8 +490,8 @@
     }
     function simLog() {
       b.innerHTML = `<h4 style="margin-bottom:12px">유사문제 연습 기록</h4>${r.similar.slice().reverse().map((s) => `
-        <div class="sim-card"><p style="font-weight:600">${esc(s.question)}</p>
-          <div class="res ${s.correct ? 'ok' : s.correct === false ? 'no' : ''}">${s.correct == null ? '미채점' : (s.correct ? '정답' : '오답')} · 내 답: ${esc(s.userAnswer || '-')} · 정답: ${s.correct == null ? '채점 후 공개' : esc(s.answer)}</div>
+        <div class="sim-card"><p style="font-weight:600">${MathText.html(s.question)}</p>
+          <div class="res ${s.correct ? 'ok' : s.correct === false ? 'no' : ''}">${s.correct == null ? '미채점' : (s.correct ? '정답' : '오답')} · 내 답: ${MathText.html(s.userAnswer || '-')} · 정답: ${s.correct == null ? '채점 후 공개' : MathText.html(s.answer)}</div>
           <small style="color:var(--text-3)">${fmtDateTime(s.createdAt)}</small></div>`).join('')}
         <button class="linkish" data-back>← 풀이로 돌아가기</button>`;
       $('[data-back]', b).onclick = solution;
@@ -531,7 +531,7 @@
     try {
       const list = await M.recommend(subject);
       b.innerHTML = list.map((p, i) => `
-        <div class="sim-card" data-i="${i}"><p style="font-weight:600;white-space:pre-wrap">${i + 1}. ${esc(p.question)}</p>
+        <div class="sim-card" data-i="${i}"><p style="font-weight:600;white-space:pre-wrap">${i + 1}. ${MathText.html(p.question)}</p>
           <div class="mathbar" style="margin-top:10px"><input class="input" placeholder="숫자로 입력하세요 (객관식은 보기 번호)"><button class="btn btn-primary btn-sm">채점</button></div>
           <div class="res"></div></div>`).join('') + '<p class="hint">채점 결과는 이 창에서만 확인돼요. 다시 만들면 새 문제가 나와요.</p>';
       $$('[data-i]', b).forEach((card) => {
@@ -541,7 +541,7 @@
           if (!inp.value.trim()) return;
           const ok = Store.util.isSameAnswer(inp.value, p.answer);
           res.className = 'res ' + (ok ? 'ok' : 'no');
-          res.textContent = ok ? '정답이에요! 🎉' : `오답이에요. 정답: ${p.answer}`;
+          res.innerHTML = ok ? '정답이에요! 🎉' : `오답이에요. 정답: ${MathText.html(p.answer)}`;
         };
         $('button', card).onclick = chk;
         inp.onkeydown = (e) => { if (e.key === 'Enter') chk(); };
@@ -595,7 +595,7 @@
           <button class="star ${r.star ? 'on' : ''}" data-star="${r.id}" aria-label="즐겨찾기">★</button>
           ${r.image ? `<div class="thumb" style="background-image:url('${r.image}')"></div>` : ''}
           <div class="meta"><span>${fmtDateTime(r.createdAt)}</span><span>${daysAgo(r.createdAt)}</span></div>
-          <p>${esc(r.question)}</p><span class="badge gray" style="align-self:flex-start">${SUBJ[r.subject]}</span>
+          <p>${esc(MathText.text(r.question))}</p><span class="badge gray" style="align-self:flex-start">${SUBJ[r.subject]}</span>
         </div>`).join('') || '<p class="empty" style="grid-column:1/-1">아직 이 학습방의 기록이 없어요. AI 학습실에서 문제를 풀어보세요!</p>';
       $('[data-morebox]').innerHTML = list.length > shown ? '<button class="btn btn-outline" data-more>더 보기</button>' : '';
       if ($('[data-more]')) $('[data-more]').onclick = () => { shown += 12; draw(); };
@@ -660,8 +660,8 @@
           <div class="top">${subjIcon(n.record.subject)}<div class="t"><b>${SUBJ[n.record.subject]}</b><small>${esc(n.folder)} · ${daysAgo(n.createdAt)}</small></div>
             <select class="select" style="width:auto;padding:4px 8px;font-size:12px" data-mv="${n.id}" title="폴더 이동">${fs.map((f) => `<option ${f === n.folder ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>
             <button class="btn-icon" data-del="${n.id}" aria-label="삭제">✕</button></div>
-          <p data-open="${n.record.id}">${esc(n.record.question)}</p>
-          <span class="ans">정답 · ${esc(n.record.answer)}</span>
+          <p data-open="${n.record.id}">${esc(MathText.text(n.record.question))}</p>
+          <span class="ans">정답 · ${esc(MathText.text(n.record.answer))}</span>
         </div>`).join('') || '<p class="empty" style="grid-column:1/-1">저장한 문제가 없어요. 풀이 화면에서 "오답노트에 저장"을 눌러보세요.</p>';
       $$('[data-f]').forEach((b) => b.onclick = () => { folder = b.dataset.f; draw(); });
       $('[data-newf]').onclick = () => {
