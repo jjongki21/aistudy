@@ -164,3 +164,18 @@ html.dark .notice{background:#3a3020;border-color:#5a4a20;color:#f5d38a}
 .logo-thumb{height:28px;max-width:90px;object-fit:contain;background:#fff;border-radius:4px;vertical-align:middle}
 .logo-view{display:grid;place-items:center;height:110px;margin-bottom:12px;padding:12px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:34px}
 .logo-view img{max-width:100%;max-height:84px;object-fit:contain}
+/* 휴대폰: 배너와 안내 줄의 버튼을 글자 아래로 내려 글자 칸이 좁아지지 않게 한다 */
+@media (max-width:760px){
+  .banner,.insight{flex-wrap:wrap;gap:12px;padding:16px}
+  .banner h3{flex:1 1 calc(100% - 52px);min-width:0;font-size:16px;word-break:keep-all;overflow-wrap:anywhere}
+  .banner a{flex:1 1 100%;text-align:center}
+  .insight>div{flex:1 1 calc(100% - 40px)!important;min-width:0}
+  .insight>a,.insight>.btn{flex:1 1 100%;text-align:center;justify-content:center}
+  .insight p{word-break:keep-all;overflow-wrap:anywhere}
+  .alert-row{flex-wrap:wrap}
+  .alert-row span:not(.badge){order:3;flex:1 1 100%}
+  .alert-row .badge{flex:none;margin-left:auto}
+  .card-h:has(.search){flex-wrap:wrap}
+  .card-h:has(.search) h3{flex:1 1 100%}
+  .card-h .search{flex:1 1 100%;max-width:none}
+}
