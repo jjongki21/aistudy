@@ -296,3 +296,14 @@ label.ritem{cursor:pointer}
 .bar-row .bar i{display:block;height:100%;border-radius:999px;background:var(--primary)}
 .bar-row em{flex:none;width:44px;text-align:right;font-style:normal;font-weight:600;font-size:13px}
 @media (max-width:640px){.wcard .top .select{font-size:16px}}
+/* 객관식 보기 */
+.opts{display:grid;gap:8px;margin-top:10px}
+.opt{position:relative;display:flex;align-items:center;gap:10px;min-height:46px;padding:8px 12px;border:1.5px solid var(--line);border-radius:12px;background:#fff;cursor:pointer;font-weight:500;line-height:1.55}
+.opt input{position:absolute;opacity:0;width:1px;height:1px}
+.opt b{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#eef2f7;color:var(--text-2);font-size:14px}
+.opt span{flex:1;min-width:0;overflow-wrap:anywhere}
+.opt:has(:checked){border-color:var(--primary);background:#eef4ff}
+.opt:has(:checked) b{background:var(--primary);color:#fff}
+.opt:has(:focus-visible){outline:2px solid var(--primary);outline-offset:2px}
+.opt:has(:disabled){cursor:default}
+.mathbar.only-btn .btn{flex:1;min-height:44px}

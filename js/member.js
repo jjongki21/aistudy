@@ -79,7 +79,7 @@
 
   function recordItem(r, showDate) {
     return `<button class="ritem" data-rec="${r.id}">${subjIcon(r.subject)}
-      <span class="rtxt"><b>${esc(MathText.text(r.question))}</b><small>${fmtDateTime(r.createdAt)}${showDate ? ' · ' + daysAgo(r.createdAt) : ''}</small></span>
+      <span class="rtxt"><b>${esc(MathText.text(r.question))}</b><small>${fmtDateTime(r.createdAt)}${showDate ? ' · ' + daysAgo(r.createdAt) : ''}${recMark(r)}</small></span>
       ${showDate ? '' : `<span class="ago">${daysAgo(r.createdAt)}</span>`}</button>`;
   }
   function bindRecords(root) {
@@ -335,11 +335,49 @@
     return d <= 0 ? '오늘 다시 풀 문제' : d === 1 ? '내일 다시 풀어요' : `${d}일 뒤에 다시 풀어요`;
   }
 
+  /** 문제 끝에 있는 보기 "1) ... 2) ..." 를 떼어 낸다. 객관식이 아니거나 여러 개를 고르는 문제면 null */
+  function splitChoices(question) {
+    const lines = String(question).trim().split('\n');
+    if (/^\s*1\).+\s2\)\s*\S/.test(lines[lines.length - 1])) lines.push(...lines.pop().split(/\s+(?=[2-9]\)\s*\S)/)); // 한 줄에 이어 쓴 보기
+    const opts = [];
+    while (lines.length) {
+      const m = lines[lines.length - 1].match(/^\s*(?:([1-9])\)|([①-⑨]))\s*(\S.*)$/);
+      if (!m) break;
+      const no = m[1] ? Number(m[1]) : '①②③④⑤⑥⑦⑧⑨'.indexOf(m[2]) + 1;
+      if (opts.length && no !== opts[0].no - 1) return null;
+      opts.unshift({ no, text: m[3] }); lines.pop();
+      if (no === 1) break;
+    }
+    const stem = lines.join('\n').trim();
+    return opts.length > 1 && opts[0].no === 1 && stem && !/모두/.test(stem) ? { stem, opts } : null;
+  }
+  let pickNo = 0;
+  /** 객관식이면 입력칸 대신 보기를 눌러 고른다. 고른 번호는 원래 입력칸에 들어가서 저장과 채점은 똑같이 된다 */
+  function pickable(input, question, qEl, before) {
+    const c = splitChoices(question); if (!c) return;
+    qEl.innerHTML = (before || '') + MathText.html(c.stem);
+    const box = document.createElement('div'), bar = input.closest('.mathbar'), name = `pick${++pickNo}`;
+    box.className = 'opts'; box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', '보기');
+    const mine = (input.value.match(/^\s*([1-9])\s*(?:번|\)|$)/) || [])[1];
+    box.innerHTML = c.opts.map((o) => `<label class="opt"><input type="radio" name="${name}" value="${o.no}" ${mine === String(o.no) ? 'checked' : ''}><b>${o.no}</b><span>${MathText.html(o.text)}</span></label>`).join('');
+    (bar || input).before(box);
+    input.style.display = 'none'; input.dataset.pick = 1;
+    if (bar) bar.classList.add('only-btn');
+    const lock = () => $$('input', box).forEach((i) => { i.disabled = input.readOnly; });
+    box.onchange = (e) => { input.value = e.target.value; input.dispatchEvent(new Event('input')); };
+    new MutationObserver(lock).observe(input, { attributes: true, attributeFilter: ['readonly'] });
+    lock();
+  }
+  const askAnswer = (input) => toast(input.dataset.pick ? '보기에서 번호를 골라 주세요.' : '답을 입력해 주세요.', true);
+
+  /** 목록에서 추천 문제를 알아보게 */
+  const recMark = (r) => (r.recommended ? ` · 추천 문제 ${r.correct ? '정답' : '오답'}` : '');
+
   function openSolution(r, view) {
     const me = M.me();
     const m = modal(`<div class="modal-h"><span class="avatar" style="border-radius:9px">✦</span><h3>AI 단계별 풀이</h3><button class="btn-icon" data-close>✕</button></div><div class="modal-b" data-b></div>`, { size: 'lg', onClose: refresh });
     const b = $('[data-b]', m.el);
-    const qbox = () => `<div class="q-box"><span class="label">질문 · ${SUBJ[r.subject]}</span>${r.image ? `<img src="${r.image}" alt="업로드한 문제 사진">` : ''}<p>${MathText.html(r.question)}</p></div>`;
+    const qbox = () => `<div class="q-box"><span class="label">${r.recommended ? '추천 문제' : '질문'} · ${SUBJ[r.subject]}</span>${r.image ? `<img src="${r.image}" alt="업로드한 문제 사진">` : ''}<p>${MathText.html(r.question)}</p></div>`;
 
     // 정답을 아직 안 봤거나 다시 푸는 중이면 힌트부터 보여준다
     const retry = view === 'retry';
@@ -358,13 +396,14 @@
         </div>
         <button class="linkish" style="margin-top:10px" type="button" data-chat>💬 이 문제로 대화하기</button>`;
       const inp = $('[data-ans]', b), hb = $('[data-hint]', b);
+      if (/^\s*[(]?[1-9①-⑨]\s*(번|\)|$)/.test(r.answer)) pickable(inp, r.question, $('.q-box p', b));
       const label = () => { hb.hidden = max < 1; hb.disabled = hints >= max; hb.textContent = hints >= max ? '힌트를 다 봤어요' : `💡 힌트 보기 (${hints}/${max})`; };
       label();
       hb.onclick = () => { $('[data-steps]', b).insertAdjacentHTML('beforeend', step(hints++)); label(); };
       inp.oninput = () => { draft = inp.value; };
       inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) $('[data-chk]', b).click(); };
       $('[data-chk]', b).onclick = async (e) => {
-        const v = inp.value.trim(); if (!v) return toast('답을 입력해 주세요.', true);
+        const v = inp.value.trim(); if (!v) return askAnswer(inp);
         let ok;
         if (!await busy(e.currentTarget, async () => { ok = await M.tryAnswer(r.id, v); })) return;
         if (ok) { open = true; return solution(true); }
@@ -377,7 +416,7 @@
     function solution(solved, note) {
       b.innerHTML = `${note ? `<div class="solved" role="status">${note}</div>` : ''}${solved === true ? `<div class="solved">정답이에요! 🎉${retry ? `<small>${reviewLabel(M.wrongNotes(me.id).find((n) => n.recordId === r.id))}</small>` : ''}</div>` : ''}${qbox()}
         <div class="steps">${r.steps.map((s, i) => `<div class="step"><span class="no">${i + 1}</span><p>${MathText.html(s)}</p></div>`).join('')}</div>
-        <div class="answer"><small>정답</small><b>${MathText.html(r.answer)}</b></div>
+        <div class="answer"><small>정답</small><b>${MathText.html(r.answer)}</b>${r.userAnswer == null ? '' : `<small style="margin:6px 0 0">내 답: ${MathText.html(r.userAnswer)} · ${r.correct ? '맞았어요' : '틀렸어요'}</small>`}</div>
         ${r.redoLeft > 0 ? `<button class="linkish" type="button" data-a="redo">🔄 풀이가 이상하면 다시 만들기 (${r.redoLeft}번 남음)</button>` : ''}
         <div class="sol-actions">
           <button class="btn btn-outline" data-a="note">📒 오답노트에 저장</button>
@@ -447,6 +486,7 @@
         <div style="display:flex;gap:8px;margin-top:12px"><button class="btn btn-outline" data-back>← 풀이로 돌아가기</button><button class="btn btn-soft" data-again>다른 유사문제</button></div>`;
       $('[data-back]', b).onclick = () => solution();
       $('[data-again]', b).onclick = similar;
+      pickable($('[data-ans]', b), s.question, $('.q-box p', b));
       const showRes = (x) => {
         $('[data-res]', b).innerHTML = `<div class="answer" style="background:${x.correct ? '#ecfdf5' : '#fef2f2'};border-color:${x.correct ? '#a7f3d0' : '#fecaca'}">
           <small style="color:${x.correct ? '#16a34a' : '#dc2626'}">${x.correct ? '정답이에요! 🎉' : '아쉬워요, 다시 확인해 볼까요?'}</small>
@@ -456,7 +496,7 @@
       const lock = () => { $('[data-chk]', b).disabled = true; $('[data-ans]', b).readOnly = true; };
       if (s.correct != null) { showRes(s); lock(); }
       $('[data-chk]', b).onclick = async (e) => {
-        const v = $('[data-ans]', b).value.trim(); if (!v) return toast('답을 입력해 주세요.', true);
+        const v = $('[data-ans]', b).value.trim(); if (!v) return askAnswer($('[data-ans]', b));
         let res;
         if (await busy(e.currentTarget, async () => { res = await M.checkSimilar(r.id, s.id, v); })) { showRes(res); lock(); }
       };
@@ -500,27 +540,31 @@
   // ---------------------------------------------------------------- AI 추천 학습
   async function openRecommend(subject) {
     const m = modal(`<div class="modal-h"><h3>✦ ${SUBJ[subject]} AI 추천 문제</h3><button class="btn-icon" data-close>✕</button></div>
-      <div class="modal-b" data-b><div class="loading"><div class="spinner"></div><p>학년에 맞는 문제를 고르고 있어요...</p></div></div>`, { size: 'lg' });
+      <div class="modal-b" data-b><div class="loading"><div class="spinner"></div><p>학년에 맞는 문제를 만들고 있어요...</p></div></div>`, { size: 'lg', onClose: refresh });
     const b = $('[data-b]', m.el);
     try {
       const list = await M.recommend(subject);
       b.innerHTML = list.map((p, i) => `
         <div class="sim-card" data-i="${i}"><p style="font-weight:600;white-space:pre-wrap">${i + 1}. ${MathText.html(p.question)}</p>
-          <div class="mathbar" style="margin-top:10px"><input class="input" aria-label="${i + 1}번 답" autocomplete="off" placeholder="숫자로 입력하세요 (객관식은 보기 번호)"><button class="btn btn-primary btn-sm">채점</button></div>
+          <div class="mathbar" style="margin-top:10px"><input class="input" aria-label="${i + 1}번 답" autocomplete="off" maxlength="200" placeholder="답을 입력하세요"><button class="btn btn-primary btn-sm">채점</button></div>
           <div class="res"></div></div>`).join('');
       $$('[data-i]', b).forEach((card) => {
         const p = list[card.dataset.i];
         const inp = $('input', card), res = $('.res', card);
-        const chk = () => {
+        const btn = $('button', card);
+        pickable(inp, p.question, $('p', card), `${Number(card.dataset.i) + 1}. `);
+        btn.onclick = async () => {
+          const v = inp.value.trim();
           if (inp.readOnly) return;
-          if (!inp.value.trim()) return toast('답을 입력해 주세요.', true);
-          inp.readOnly = true; $('button', card).disabled = true;
-          const ok = Store.util.isSameAnswer(inp.value, p.answer);
-          res.className = 'res ' + (ok ? 'ok' : 'no');
-          res.innerHTML = ok ? '정답이에요! 🎉' : `오답이에요. 정답: ${MathText.html(p.answer)}`;
+          if (!v) return askAnswer(inp);
+          let r;
+          if (!await busy(btn, async () => { r = await M.checkRecommended(p.id, v); })) return;
+          inp.readOnly = true; btn.disabled = true; inp.value = r.userAnswer;
+          res.className = 'res ' + (r.correct ? 'ok' : 'no');
+          res.innerHTML = r.correct ? '정답이에요! 🎉' : `아쉬워요. 정답: ${MathText.html(r.answer)}`;
+          res.insertAdjacentHTML('afterend', `<details ${r.correct ? '' : 'open'}><summary>풀이 보기</summary><div class="steps" style="margin-top:8px">${r.steps.map((t, i) => `<div class="step"><span class="no">${i + 1}</span><p>${MathText.html(t)}</p></div>`).join('')}</div></details>`);
         };
-        $('button', card).onclick = chk;
-        inp.onkeydown = (e) => { if (e.key === 'Enter') chk(); };
+        inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) btn.click(); };
       });
     } catch (e) { b.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   }
@@ -553,7 +597,7 @@
           <button class="star ${r.star ? 'on' : ''}" data-star="${r.id}" aria-label="즐겨찾기">★</button>
           ${r.image ? `<div class="thumb" style="background-image:url('${r.image}')"></div>` : ''}
           <div class="meta"><span>${fmtDateTime(r.createdAt)}</span><span>${daysAgo(r.createdAt)}</span></div>
-          <p>${esc(MathText.text(r.question))}</p><span class="badge gray" style="align-self:flex-start">${SUBJ[r.subject]}</span>
+          <p>${esc(MathText.text(r.question))}</p><span class="badge gray" style="align-self:flex-start">${SUBJ[r.subject]}${recMark(r)}</span>
         </div>`).join('') || '<p class="empty" style="grid-column:1/-1">아직 이 학습방의 기록이 없어요. AI 학습실에서 문제를 풀어보세요!</p>';
       $('[data-morebox]').innerHTML = list.length > shown ? '<button class="btn btn-outline" data-more>더 보기</button>' : '';
       if ($('[data-more]')) $('[data-more]').onclick = () => { shown = kept.shown += 12; draw(); };
@@ -638,9 +682,10 @@
       }
       card.innerHTML = `${q}<div class="mathbar" style="margin-top:10px"><input class="input" maxlength="200" autocomplete="off" placeholder="답을 입력하세요" aria-label="${p.no}번 답" value="${esc(mem.get(p.no))}"><button class="btn btn-primary btn-sm" type="button">내기</button></div>`;
       const inp = $('input', card), btn = $('button', card);
+      pickable(inp, p.question, $('p', card), `${p.no}. `);
       inp.oninput = () => mem.set(p.no, inp.value);
       btn.onclick = () => {
-        const v = inp.value.trim(); if (!v) return toast('답을 입력해 주세요.', true);
+        const v = inp.value.trim(); if (!v) return askAnswer(inp);
         busy(btn, async () => {
           const r = await M.answerHomework(h.id, p.no, v); mem.set(p.no, ''); draw(r);
           const now = M.homeworks().find((x) => x.id === h.id);
@@ -662,7 +707,7 @@
         <input class="input" style="margin-top:10px" data-a="${p.no}" maxlength="200" autocomplete="off" placeholder="답을 입력하세요" aria-label="${p.no}번 답" value="${esc(mem.get(p.no))}"></div>`).join('')}</div>
       <div class="modal-f"><button class="btn btn-primary btn-block" type="button" data-ok>제출하기</button></div>`, { size: 'lg', locked: true, onClose: refresh });
     const inputs = $$('[data-a]', m.el);
-    inputs.forEach((i) => { i.oninput = () => mem.set(i.dataset.a, i.value); });
+    inputs.forEach((i) => { const p = h.problems.find((x) => String(x.no) === i.dataset.a); pickable(i, p.question, $('p', i.parentElement), `${p.no}. `); i.oninput = () => mem.set(i.dataset.a, i.value); });
     const btn = $('[data-ok]', m.el);
     btn.onclick = async () => {
       const answers = inputs.map((i) => i.value.trim()), blank = answers.filter((a) => !a).length;

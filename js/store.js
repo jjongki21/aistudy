@@ -45,12 +45,6 @@
   function startOfWeek(d) { d = new Date(d || Date.now()); d.setHours(0, 0, 0, 0); const wd = (d.getDay() + 6) % 7; return d.getTime() - wd * DAY; }
   function num(n) { return Number(n || 0).toLocaleString('ko-KR'); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-  /** 추천 문제 채점용 (서버 함수의 채점 규칙과 동일) */
-  function isSameAnswer(a, b) {
-    const n = (s) => String(s ?? '').toLowerCase().replace(/^\s*x\s*=\s*/, '').replace(/[\s,]/g, '').replace(/₂/g, '2');
-    const v = (s) => { const m = n(s).match(/^(-?\d+(?:\.\d+)?)(?:\/(\d+))?$/); return m && m[2] !== '0' ? Number(m[1]) / Number(m[2] || 1) : NaN; };
-    return (n(a) !== '' && n(a) === n(b)) || Math.abs(v(a) - v(b)) < 1e-9;
-  }
 
   // ---------- 서버 호출 ----------
   const DB_ERRORS = {
@@ -105,7 +99,7 @@
   const toStudent = (s) => ({ id: s.id, loginId: s.login_id, name: s.name, phone: s.phone, birth: s.birth, schoolId: s.school_id, grade: s.grade || 0, teacherId: s.teacher_id, active: s.is_active, mustChange: s.must_change_password, agreed: !!s.terms_agreed_at, joinedAt: ts(s.joined_at), lastLogin: ts(s.last_login_at) });
   const toTeacher = (t) => ({ id: t.user_id, loginId: t.login_id, name: t.name, schoolId: t.school_id, grade: t.grade, className: t.class_name, active: t.is_active, mustChange: t.must_change_password, agreed: !!t.terms_agreed_at, joinedAt: ts(t.joined_at) });
   const toInvite = (i) => ({ schoolId: i.school_id, code: i.code, teacherLimit: i.teacher_limit, active: i.is_active });
-  const toRecord = (r) => ({ id: r.id, studentId: r.student_id, subject: r.subject, question: r.question, image: '', imagePath: r.image_path, steps: r.steps || [], answer: r.answer, createdAt: ts(r.created_at), revealed: r.is_revealed, star: r.is_starred, redoLeft: 2 - (r.redo_count || 0), unitId: r.unit_id, similar: [] });
+  const toRecord = (r) => ({ id: r.id, studentId: r.student_id, subject: r.subject, question: r.question, image: '', imagePath: r.image_path, steps: r.steps || [], answer: r.answer, createdAt: ts(r.created_at), revealed: r.is_revealed, star: r.is_starred, redoLeft: 2 - (r.redo_count || 0), recommended: r.source === 'recommend', userAnswer: r.user_answer ?? null, correct: r.is_correct ?? null, unitId: r.unit_id, similar: [] });
   const toSimilar = (s) => ({ id: s.id, question: s.question, answer: s.answer || '', steps: s.steps || [], userAnswer: s.user_answer ?? null, correct: s.is_correct ?? null, createdAt: ts(s.created_at) });
   const toUsage = (u) => ({ id: u.id, studentId: u.student_id, cityCode: u.city_code, schoolId: u.school_id, feature: u.feature, points: u.points, at: ts(u.created_at), recordId: u.record_id });
   const toNote = (w) => ({ id: w.id, studentId: w.student_id, recordId: w.record_id, folder: w.folder, createdAt: ts(w.created_at), stage: w.review_stage, reviewOn: w.review_on ? String(w.review_on).slice(0, 10) : null });
@@ -357,7 +351,14 @@
       const s = Member.record(recordId).similar.find((x) => x.id === simId);
       return Object.assign(s, toSimilar(await ai('check', { similarId: simId, answer })));
     },
+    /** 추천 문제 [{ id, question }]. 정답은 답을 낸 뒤에 온다 */
     recommend(subject) { return ai('recommend', { subject }); },
+    /** 추천 문제를 채점한다. 푼 문제는 학습 기록에 남는다 */
+    async checkRecommended(id, answer) {
+      const r = toRecord(await ai('recommend_check', { id, answer }));
+      if (!db.records.some((x) => x.id === r.id)) db.records.unshift(r);
+      return r;
+    },
     /** 우리 반 숙제. 안 끝낸 것부터, 마감이 빠른 순서 */
     homeworks() {
       const left = (h) => h.problems.filter((p) => p.correct == null).length;
@@ -673,6 +674,6 @@
     FEATURES, SUBJECTS, LEVELS, MODELS, DAY,
     load: () => db, sync, school, city, student,
     Member, Teacher, Manager,
-    util: { fmtDate, fmtDateTime, daysAgo, startOfMonth, startOfWeek, num, esc, pad, isSameAnswer },
+    util: { fmtDate, fmtDateTime, daysAgo, startOfMonth, startOfWeek, num, esc, pad },
   };
 })(window);

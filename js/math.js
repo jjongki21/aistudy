@@ -62,7 +62,7 @@
           .replace(/\\sqrt\s*\{([^{}]*)\}/g, (x, a) => `√${paren(a)}`)
           .replace(/\\(?:text|mathrm|mathbf|overline)\s*\{([^{}]*)\}/g, '$1');
       }
-      return t.replace(/\^\s*\{?\\circ\}?/g, '°').replace(/\^\{?2\}?(?!\d)/g, '²').replace(/\^\{?3\}?(?!\d)/g, '³')
+      return t.replace(/\^\s*\{?\\circ\}?/g, '°').replace(/\^\{?2\}?(?!\d)/g, '²').replace(/\^\{?3\}?(?!\d)/g, '³').replace(/_\{?(\d)\}?/g, (x, d) => '₀₁₂₃₄₅₆₇₈₉'[d])
         .replace(/\\([a-zA-Z]+)\s?/g, (x, n) => SYMBOLS[n] || (/^(left|right|quad|displaystyle)$/.test(n) ? '' : n))
         .replace(/\\[,;:! ]/g, ' ').replace(/[{}]/g, '');
     });
