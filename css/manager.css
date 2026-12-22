@@ -131,3 +131,4 @@ html.dark .notice{background:#3a3020;border-color:#5a4a20;color:#f5d38a}
 @media (max-width:760px){.main{margin-left:0}.c-4{grid-template-columns:1fr}.ptitle{padding:0 14px}.content{padding:0 14px 14px}}
 /* 칸 안의 넓은 표가 칸 자체를 화면 밖으로 밀지 않게 한다 (표만 옆으로 스크롤) */
 .row>*{min-width:0}
+@media (max-width: 640px) { .card-h { flex-wrap: wrap; gap: 10px } .card-h:has(#sync) h3 { flex: 1 1 100% } }

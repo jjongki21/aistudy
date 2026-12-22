@@ -438,6 +438,12 @@
         return Object.assign({}, s, { cityName: city(s.cityCode).name, students: sts.length, active: sts.filter((x) => x.lastLogin).length, monthUsage: used.length, agg: aggregate(used) });
       }).sort((a, b) => a.cityName.localeCompare(b.cityName) || a.name.localeCompare(b.name));
     },
+    /** 나이스에서 학교 목록을 받아 반영 → { added, updated, missing: [학교명], total } */
+    async syncSchools() {
+      const { data } = await callFn('schools', {});
+      await sync(true);
+      return data;
+    },
     async saveSchoolLimit(id, limit) {
       const row = await runOne(sb.from('schools').update({ monthly_limit: limit || null }).eq('id', id));
       Object.assign(school(id), toSchool(row));

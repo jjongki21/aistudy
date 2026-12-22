@@ -136,7 +136,7 @@
   // ---------------------------------------------------------------- 학교 현황
   function pageSchools() {
     shell('schooloverview', '학교 현황', '전체 학교', `
-      <div class="card"><div class="card-h"><h3>전체 지자체 학교 현황</h3><input class="input search" id="q" placeholder="지자체/학교명 검색"></div><div id="t"></div></div>`);
+      <div class="card"><div class="card-h"><h3>전체 지자체 학교 현황</h3><button class="btn btn-primary btn-sm" type="button" id="sync">학교 목록 불러오기</button><input class="input search" id="q" placeholder="지자체/학교명 검색"></div><div id="t"></div></div>`);
     table($('#t'), [
       { key: 'cityName', label: '지자체', sort: (r) => r.cityName },
       { key: 'name', label: '학교명', sort: (r) => r.name },
@@ -150,6 +150,12 @@
     ], A.schoolRows(), {
       search: $('#q'), searchText: (r) => r.cityName + r.name + r.region,
       onDraw: (el) => $$('[data-lim]', el).forEach((b) => b.onclick = () => openLimit(b.dataset.lim)),
+    });
+    $('#sync').onclick = (e) => busy(e.currentTarget, async () => {
+      const r = await A.syncSchools();
+      if (location.hash === '#/schooloverview') pageSchools();
+      toast(r.added || r.updated ? `새 학교 ${r.added}곳을 추가하고 ${r.updated}곳의 정보를 고쳤어요.` : '이미 최신 목록이에요.');
+      if (r.missing.length) modal(`<div class="modal-h"><h3>나이스에 없는 학교 ${r.missing.length}곳</h3><button class="btn-icon" type="button" data-close>✕</button></div><div class="modal-b"><p>${r.missing.map(esc).join(', ')}</p><p class="hint">지우지 않고 그대로 두었어요.</p></div>`);
     });
   }
   function openLimit(id) {
