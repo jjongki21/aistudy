@@ -5,7 +5,7 @@
   'use strict';
   const { $, $$, toast, modal, confirmBox, go, busy } = UI;
   const A = Store.Manager;
-  const { esc, num, fmtDateTime, fmtDate, minutesLabel } = Store.util;
+  const { esc, num, fmtDateTime, fmtDate } = Store.util;
   const SUBJ = Store.SUBJECTS, FEAT = Store.FEATURES;
   const app = document.getElementById('app');
 
@@ -439,7 +439,6 @@
       { key: 'name', label: '학생명', sort: (r) => r.student.name, render: (r) => `${esc(r.student.name)} <small style="color:var(--text-3)">(${esc(r.student.loginId)})</small>` },
       { key: 'school', label: '학교', sort: (r) => r.school.name, render: (r) => esc(r.school.name) },
       { key: 'grade', label: '학년', render: (r) => gradeTxt(r.student) },
-      { key: 'minutes', label: '학습시간', sort: (r) => r.minutes, render: (r) => minutesLabel(r.minutes) },
       { key: 'total', label: '총 사용 건수', sort: (r) => r.total, render: (r) => `${r.total}건` },
       { key: 'points', label: '총 차감 포인트', sort: (r) => r.points, render: (r) => `<b>${num(r.points)}p</b>` },
     ].concat(featCols, [{ key: 'd', label: '', render: (r) => detail(r.student) }]), A.studentRows(), { search: $('#q2'), searchText: (r) => r.student.name + r.student.loginId + r.school.name });
@@ -465,11 +464,9 @@
         <div><small style="color:var(--text-2)">가입일</small><br><b>${fmtDate(st.joinedAt)}</b></div>
         <button class="btn btn-danger btn-sm" type="button" id="del" style="margin-left:auto">계정 삭제</button>
       </div></div>
-      <div class="row c-4">
+      <div class="row c-2">
         ${box('이번 주 질문 수', d.weekQ, d.prevWeekQ, '지난주', (v) => `${v}건`)}
-        ${box('이번 주 학습시간', d.weekM, d.prevWeekM, '지난주', minutesLabel)}
         ${box('이번 달 질문 수', d.monthQ, d.prevMonthQ, '지난달', (v) => `${v}건`)}
-        ${box('이번 달 학습시간', d.monthM, d.prevMonthM, '지난달', minutesLabel)}
       </div>
       <div class="row c-4-8">
         <div class="card"><div class="card-h"><h3>과목별 학습 분포 (이번 달)</h3></div><div class="card-b"><div id="dn"></div><div id="lg"></div></div></div>

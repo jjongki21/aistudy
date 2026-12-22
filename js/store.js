@@ -42,7 +42,6 @@
   }
   function startOfMonth(d) { d = new Date(d || Date.now()); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); }
   function startOfWeek(d) { d = new Date(d || Date.now()); d.setHours(0, 0, 0, 0); const wd = (d.getDay() + 6) % 7; return d.getTime() - wd * DAY; }
-  function minutesLabel(m) { m = Math.round(m); const h = Math.floor(m / 60); return h ? `${h}시간 ${m % 60}분` : `${m}분`; }
   function num(n) { return Number(n || 0).toLocaleString('ko-KR'); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
   /** 추천 문제 채점용 (서버 함수의 채점 규칙과 동일) */
@@ -103,10 +102,10 @@
   const toStudent = (s) => ({ id: s.id, loginId: s.login_id, name: s.name, phone: s.phone, birth: s.birth, schoolId: s.school_id, grade: s.grade || 0, teacherId: s.teacher_id, active: s.is_active, mustChange: s.must_change_password, agreed: !!s.terms_agreed_at, joinedAt: ts(s.joined_at), lastLogin: ts(s.last_login_at) });
   const toTeacher = (t) => ({ id: t.user_id, loginId: t.login_id, name: t.name, schoolId: t.school_id, grade: t.grade, className: t.class_name, active: t.is_active, mustChange: t.must_change_password, agreed: !!t.terms_agreed_at, joinedAt: ts(t.joined_at) });
   const toInvite = (i) => ({ schoolId: i.school_id, code: i.code, teacherLimit: i.teacher_limit, active: i.is_active });
-  const toRecord = (r) => ({ id: r.id, studentId: r.student_id, subject: r.subject, question: r.question, image: '', imagePath: r.image_path, steps: r.steps || [], answer: r.answer, createdAt: ts(r.created_at), minutes: r.minutes, star: r.is_starred, unitId: r.unit_id, similar: [] });
+  const toRecord = (r) => ({ id: r.id, studentId: r.student_id, subject: r.subject, question: r.question, image: '', imagePath: r.image_path, steps: r.steps || [], answer: r.answer, createdAt: ts(r.created_at), revealed: r.is_revealed, star: r.is_starred, unitId: r.unit_id, similar: [] });
   const toSimilar = (s) => ({ id: s.id, question: s.question, answer: s.answer || '', steps: s.steps || [], userAnswer: s.user_answer ?? null, correct: s.is_correct ?? null, createdAt: ts(s.created_at) });
   const toUsage = (u) => ({ id: u.id, studentId: u.student_id, cityCode: u.city_code, schoolId: u.school_id, feature: u.feature, points: u.points, at: ts(u.created_at), recordId: u.record_id });
-  const toNote = (w) => ({ id: w.id, studentId: w.student_id, recordId: w.record_id, folder: w.folder, createdAt: ts(w.created_at) });
+  const toNote = (w) => ({ id: w.id, studentId: w.student_id, recordId: w.record_id, folder: w.folder, createdAt: ts(w.created_at), stage: w.review_stage, reviewOn: w.review_on ? String(w.review_on).slice(0, 10) : null });
 
   // ---------- 메모리 ----------
   const empty = () => ({ cities: [], schools: [], students: [], records: [], usage: [], wrongnotes: [], folders: [], settings: { prices: {}, models: {} }, chargeLog: [], everUsed: {}, teachers: [], invites: [], limits: {}, classList: [], unassigned: [] });
@@ -173,7 +172,7 @@
           all(() => sb.from('city_accounts').select('*').order('city_code')),
           all(() => sb.from('city_charges').select('*').order('id')),
           all(() => sb.from('students').select('*').order('id')),
-          all(() => sb.from('records').select('id, student_id, subject, question, minutes, created_at').gte('created_at', since).order('id')),
+          all(() => sb.from('records').select('id, student_id, subject, question, created_at').gte('created_at', since).order('id')),
           all(() => sb.from('usage_logs').select('*').is('refunded_at', null).gte('created_at', since).order('id')),
           run(sb.from('feature_settings').select('*')),
           all(() => sb.rpc('manager_usage_stats', { p_from: '2000-01-01T00:00:00Z', p_to: new Date(Date.now() + DAY).toISOString() }).order('student_id')),
@@ -303,7 +302,8 @@
       from = from || startOfMonth(); to = to || Date.now() + DAY;
       const recs = db.records.filter((r) => r.studentId === studentId && r.createdAt >= from && r.createdAt < to);
       const sims = usageOf((u) => u.studentId === studentId && u.feature === 'similar' && u.at >= from && u.at < to);
-      return { solved: recs.length, similar: sims.length, minutes: recs.reduce((a, r) => a + (r.minutes || 0), 0), records: recs };
+      const graded = db.records.filter((r) => r.studentId === studentId).flatMap((r) => r.similar).filter((s) => s.correct != null && s.createdAt >= from && s.createdAt < to);
+      return { solved: recs.length, similar: sims.length, rate: graded.length ? Math.round(graded.filter((s) => s.correct).length / graded.length * 100) : null, records: recs };
     },
     async solve(studentId, payload) {
       let imagePath = null;
@@ -338,6 +338,25 @@
       return Object.assign(s, toSimilar(await ai('check', { similarId: simId, answer })));
     },
     recommend(subject) { return ai('recommend', { subject }); },
+    /** 정답을 봤다고 표시한다. 다음부터는 풀이가 바로 열린다 */
+    async reveal(recordId) {
+      const r = Member.record(recordId);
+      if (r.revealed) return;
+      await runOne(sb.from('records').update({ is_revealed: true }).eq('id', recordId));
+      r.revealed = true;
+    },
+    /** 직접 푼 답 채점 → 맞았는지. answer 가 null 이면 풀지 않고 풀이를 본 것 */
+    async tryAnswer(recordId, answer) {
+      const { correct, note } = await ai('try_answer', answer == null ? { recordId, giveUp: true } : { recordId, answer });
+      if (correct) Member.record(recordId).revealed = true;
+      if (note) Object.assign(db.wrongnotes.find((w) => w.id === note.id) || {}, toNote(note));
+      return correct;
+    },
+    /** 오늘 다시 풀 오답 (오래 기다린 것부터) */
+    dueNotes(studentId) {
+      const today = fmtDate(new Date());
+      return Member.wrongNotes(studentId).filter((n) => n.reviewOn && n.reviewOn <= today).sort((a, b) => a.reviewOn.localeCompare(b.reviewOn));
+    },
     async saveWrongNote(studentId, recordId, folder) {
       const row = await runOne(sb.from('wrong_notes').insert({ student_id: studentId, record_id: recordId, folder }), { 23505: '이미 오답노트에 저장된 문제예요.' });
       db.wrongnotes.push(toNote(row));
@@ -547,8 +566,7 @@
     studentRows() {
       const ms = startOfMonth();
       return db.students.map((s) => {
-        const recs = db.records.filter((r) => r.studentId === s.id && r.createdAt >= ms);
-        return Object.assign({ student: s, school: school(s.schoolId), minutes: recs.reduce((a, r) => a + (r.minutes || 0), 0) }, aggregate(usageOf((u) => u.studentId === s.id && u.at >= ms)));
+        return Object.assign({ student: s, school: school(s.schoolId) }, aggregate(usageOf((u) => u.studentId === s.id && u.at >= ms)));
       }).sort((a, b) => b.total - a.total);
     },
     /** 학습공백 자동 탐지 */
@@ -573,13 +591,12 @@
       const ws = startOfWeek(); const pws = ws - 7 * DAY;
       const ms = startOfMonth(); const pms = startOfMonth(new Date(ms - DAY));
       const q = (a, b) => usageOf((u) => u.studentId === s.id && u.at >= a && u.at < b).length;
-      const m = (a, b) => db.records.filter((r) => r.studentId === s.id && r.createdAt >= a && r.createdAt < b).reduce((x, r) => x + (r.minutes || 0), 0);
       const recs = db.records.filter((r) => r.studentId === s.id && r.createdAt >= ms);
       const dist = {}; recs.forEach((r) => { dist[r.subject] = (dist[r.subject] || 0) + 1; });
       return {
         student: s, school: school(s.schoolId),
-        weekQ: q(ws, now + DAY), prevWeekQ: q(pws, ws), weekM: m(ws, now + DAY), prevWeekM: m(pws, ws),
-        monthQ: q(ms, now + DAY), prevMonthQ: q(pms, ms), monthM: m(ms, now + DAY), prevMonthM: m(pms, ms),
+        weekQ: q(ws, now + DAY), prevWeekQ: q(pws, ws),
+        monthQ: q(ms, now + DAY), prevMonthQ: q(pms, ms),
         dist, records: recs.sort((a, b) => b.createdAt - a.createdAt),
       };
     },
@@ -601,6 +618,6 @@
     FEATURES, SUBJECTS, LEVELS, MODELS, DAY,
     load: () => db, sync, school, city, student,
     Member, Teacher, Manager,
-    util: { fmtDate, fmtDateTime, daysAgo, startOfMonth, startOfWeek, minutesLabel, num, esc, pad, isSameAnswer },
+    util: { fmtDate, fmtDateTime, daysAgo, startOfMonth, startOfWeek, num, esc, pad, isSameAnswer },
   };
 })(window);

@@ -6,7 +6,7 @@
   'use strict';
   const { $, $$, toast, modal, confirmBox, go, busy } = UI;
   const M = Store.Member;
-  const { esc, fmtDateTime, daysAgo, minutesLabel, num, DAY: _ } = Object.assign({}, Store.util, { DAY: Store.DAY });
+  const { esc, fmtDateTime, daysAgo, num, DAY: _ } = Object.assign({}, Store.util, { DAY: Store.DAY });
   const SUBJ = Store.SUBJECTS;
   const app = document.getElementById('app');
 
@@ -115,7 +115,7 @@
     const me = requireLogin(); if (!me) return;
     const ms = M.monthStats(me.id);
     const recent = M.records(me.id).slice(0, 5);
-    const wk = M.weekActivity(me.id);
+    const wk = M.weekActivity(me.id), due = M.dueNotes(me.id);
     const now = new Date();
     const todayIdx = (now.getDay() + 6) % 7;
     shell('main', `
@@ -135,11 +135,13 @@
         </div>
       </section>
 
+      ${due.length ? `<div class="card due"><span class="ic">🔁</span><div><b>오늘 다시 풀 문제 ${due.length}개</b><small>오답노트에 저장한 문제예요.</small></div><button class="btn btn-primary" type="button" data-due>다시 풀기</button></div>` : ''}
+
       <div class="card-h" style="margin:26px 0 12px"><h3>이번 달 학습 현황</h3><small style="color:var(--text-3)">${now.getFullYear()}년 ${now.getMonth() + 1}월</small></div>
       <div class="grid g-3">
         <div class="card kpi"><span class="ic ic-blue">📄</span><div><small>풀이한 문제 수</small><b>${ms.solved}<span>개</span></b></div></div>
         <div class="card kpi"><span class="ic ic-purple">?</span><div><small>유사문제 풀이 횟수</small><b>${ms.similar}<span>회</span></b></div></div>
-        <div class="card kpi"><span class="ic ic-green">⏱</span><div><small>학습 시간</small><b>${minutesLabel(ms.minutes).replace(/(\d+)/g, '$1<span>').replace(/(시간|분)/g, '$1</span>')}</b></div></div>
+        <div class="card kpi"><span class="ic ic-green">✓</span><div><small>유사문제 정답률</small><b>${ms.rate == null ? '-' : `${ms.rate}<span>%</span>`}</b></div></div>
       </div>
 
       <div class="grid g-main" style="margin-top:22px">
@@ -175,6 +177,7 @@
         </div>
       </div>`);
     $('[data-act="photo"]').onclick = () => openPhoto();
+    if (due.length) $('[data-due]').onclick = () => openSolution(due[0].record, 'retry');
     $('[data-act="input"]').onclick = () => openInput();
     $$('[data-rec-subj]').forEach((b) => b.onclick = () => openRecommend(b.dataset.recSubj));
     bindRecords(app);
@@ -310,14 +313,55 @@
     }
   }
 
+  /** 오답을 언제 다시 풀지 */
+  function reviewLabel(n) {
+    if (!n) return '';
+    if (!n.reviewOn) return '다 익혔어요 ✓';
+    const d = Math.round((new Date(n.reviewOn) - new Date(Store.util.fmtDate(new Date()))) / Store.DAY);
+    return d <= 0 ? '오늘 다시 풀 문제' : d === 1 ? '내일 다시 풀어요' : `${d}일 뒤에 다시 풀어요`;
+  }
+
   function openSolution(r, view) {
     const me = M.me();
     const m = modal(`<div class="modal-h"><span class="avatar" style="border-radius:9px">✦</span><h3>AI 단계별 풀이</h3><button class="btn-icon" data-close>✕</button></div><div class="modal-b" data-b></div>`, { size: 'lg', onClose: refresh });
     const b = $('[data-b]', m.el);
     const qbox = () => `<div class="q-box"><span class="label">질문 · ${SUBJ[r.subject]}</span>${r.image ? `<img src="${r.image}" alt="업로드한 문제 사진">` : ''}<p>${MathText.html(r.question)}</p></div>`;
 
-    function solution() {
+    // 정답을 아직 안 봤거나 다시 푸는 중이면 힌트부터 보여준다
+    const retry = view === 'retry';
+    let open = r.revealed && !retry, hints = 0, draft = '';
+    const home = () => (open ? solution() : tryView());
+    function tryView() {
+      const max = r.steps.length - 1;
+      const step = (i) => `<div class="step"><span class="no">${i + 1}</span><p>${MathText.html(r.steps[i])}</p></div>`;
       b.innerHTML = `${qbox()}
+        <div class="field"><label>먼저 풀어 볼까요?</label><div class="mathbar"><input class="input" data-ans maxlength="200" autocomplete="off" placeholder="답을 입력하세요" value="${esc(draft)}"><button class="btn btn-primary" type="button" data-chk>채점하기</button></div></div>
+        <p class="try-res" data-res role="status"></p>
+        <div class="steps" data-steps>${r.steps.slice(0, hints).map((_, i) => step(i)).join('')}</div>
+        <div class="sol-actions">
+          <button class="btn btn-soft" type="button" data-hint></button>
+          <button class="btn btn-outline" type="button" data-all>정답과 풀이 보기</button>
+        </div>
+        <button class="linkish" style="margin-top:10px" type="button" data-chat>💬 이 문제로 대화하기</button>`;
+      const inp = $('[data-ans]', b), hb = $('[data-hint]', b);
+      const label = () => { hb.hidden = max < 1; hb.disabled = hints >= max; hb.textContent = hints >= max ? '힌트를 다 봤어요' : `💡 힌트 보기 (${hints}/${max})`; };
+      label();
+      hb.onclick = () => { $('[data-steps]', b).insertAdjacentHTML('beforeend', step(hints++)); label(); };
+      inp.oninput = () => { draft = inp.value; };
+      inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) $('[data-chk]', b).click(); };
+      $('[data-chk]', b).onclick = async (e) => {
+        const v = inp.value.trim(); if (!v) return toast('답을 입력해 주세요.', true);
+        let ok;
+        if (!await busy(e.currentTarget, async () => { ok = await M.tryAnswer(r.id, v); })) return;
+        if (ok) { open = true; return solution(true); }
+        $('[data-res]', b).textContent = hints < max ? '아쉬워요. 힌트를 보고 다시 풀어 볼까요?' : '아쉬워요. 다시 한 번 풀어 볼까요?';
+      };
+      $('[data-all]', b).onclick = (e) => busy(e.currentTarget, async () => { await (retry ? M.tryAnswer(r.id, null) : M.reveal(r.id)); open = true; solution(); });
+      $('[data-chat]', b).onclick = chat;
+    }
+
+    function solution(solved) {
+      b.innerHTML = `${solved === true ? `<div class="solved">정답이에요! 🎉${retry ? `<small>${reviewLabel(M.wrongNotes(me.id).find((n) => n.recordId === r.id))}</small>` : ''}</div>` : ''}${qbox()}
         <div class="steps">${r.steps.map((s, i) => `<div class="step"><span class="no">${i + 1}</span><p>${MathText.html(s)}</p></div>`).join('')}</div>
         <div class="answer"><small>정답</small><b>${MathText.html(r.answer)}</b></div>
         <div class="sol-actions">
@@ -337,14 +381,14 @@
     async function chat() {
       b.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
       let hist;
-      try { hist = await M.chatHistory(r.id); } catch (e) { toast(e.message, true); return solution(); }
+      try { hist = await M.chatHistory(r.id); } catch (e) { toast(e.message, true); return home(); }
       b.innerHTML = `${qbox()}
         <div class="chat" data-chat>${hist.length ? hist.map(bubble).join('') : '<div class="bubble ai">이 문제에 대해 물어보세요. 예) "2단계가 이해가 안 돼요"</div>'}</div>
         <div class="chat-in"><textarea class="textarea" data-in placeholder="궁금한 점을 입력해 주세요"></textarea><button class="btn btn-primary" data-send>전송</button></div>
         <button class="linkish" data-back>← 풀이로 돌아가기</button>`;
       const box = $('[data-chat]', b), inp = $('[data-in]', b);
       box.scrollTop = box.scrollHeight;
-      $('[data-back]', b).onclick = solution;
+      $('[data-back]', b).onclick = home;
       let sending = false;
       const send = async () => {
         const t = inp.value.trim(); if (!t || sending) return;
@@ -373,7 +417,7 @@
         <div class="field"><label>내 답</label><div class="mathbar"><input class="input" data-ans placeholder="답을 입력하세요" value="${esc(s.userAnswer || '')}"><button class="btn btn-primary" data-chk>채점하기</button></div></div>
         <div data-res></div>
         <div style="display:flex;gap:8px;margin-top:12px"><button class="btn btn-outline" data-back>← 풀이로 돌아가기</button><button class="btn btn-soft" data-again>다른 유사문제</button></div>`;
-      $('[data-back]', b).onclick = solution;
+      $('[data-back]', b).onclick = () => solution();
       $('[data-again]', b).onclick = similar;
       const showRes = (x) => {
         $('[data-res]', b).innerHTML = `<div class="answer" style="background:${x.correct ? '#ecfdf5' : '#fef2f2'};border-color:${x.correct ? '#a7f3d0' : '#fecaca'}">
@@ -396,10 +440,10 @@
           <div class="res ${s.correct ? 'ok' : s.correct === false ? 'no' : ''}">${s.correct == null ? '미채점' : (s.correct ? '정답' : '오답')} · 내 답: ${MathText.html(s.userAnswer || '-')} · 정답: ${s.correct == null ? '채점 후 공개' : MathText.html(s.answer)}</div>
           <small style="color:var(--text-3)">${fmtDateTime(s.createdAt)}</small></div>`).join('')}
         <button class="linkish" data-back>← 풀이로 돌아가기</button>`;
-      $('[data-back]', b).onclick = solution;
+      $('[data-back]', b).onclick = () => solution();
     }
 
-    if (view === 'chat') chat(); else solution();
+    if (view === 'chat') chat(); else home();
   }
 
   function openFollowUp(parent) {
@@ -498,7 +542,7 @@
       <div class="grid g-3" data-kpi></div>
       <div class="grid g-2" style="margin-top:18px">
         <div class="card"><div class="card-h"><h3>과목별 학습 비중</h3></div><div data-donut></div><div data-legend></div></div>
-        <div class="card"><div class="card-h"><h3>최근 7일 학습 시간</h3><small style="color:var(--text-3)">단위: 분</small></div><div data-bar style="height:280px"></div></div>
+        <div class="card"><div class="card-h"><h3>최근 7일 푼 문제 수</h3></div><div data-bar style="height:280px"></div></div>
       </div>`);
     function draw() {
       const now = new Date(); const t0 = new Date(now); t0.setHours(0, 0, 0, 0);
@@ -507,7 +551,7 @@
       $('[data-kpi]').innerHTML = `
         <div class="card kpi"><span class="ic ic-blue">📄</span><div><small>풀이한 문제 수</small><b>${s.solved}<span>개</span></b></div></div>
         <div class="card kpi"><span class="ic ic-purple">?</span><div><small>유사문제 풀이 횟수</small><b>${s.similar}<span>회</span></b></div></div>
-        <div class="card kpi"><span class="ic ic-green">⏱</span><div><small>학습 시간</small><b>${minutesLabel(s.minutes)}</b></div></div>`;
+        <div class="card kpi"><span class="ic ic-green">✓</span><div><small>유사문제 정답률</small><b>${s.rate == null ? '-' : `${s.rate}<span>%</span>`}</b></div></div>`;
       const cnt = {}; s.records.forEach((r) => { cnt[r.subject] = (cnt[r.subject] || 0) + 1; });
       const colors = { math: '#3b6cf6', english: '#f59e0b', science: '#10b981', etc: '#94a3b8' };
       const items = Object.keys(SUBJ).filter((k) => cnt[k]).map((k) => ({ label: SUBJ[k], value: cnt[k], color: colors[k] }));
@@ -517,8 +561,8 @@
       const recs = M.records(me.id);
       Charts.bar($('[data-bar]'), days.map((d) => ({
         label: '일월화수목금토'[d.getDay()],
-        value: recs.filter((r) => r.createdAt >= d.getTime() && r.createdAt < d.getTime() + Store.DAY).reduce((a, r) => a + (r.minutes || 0), 0),
-      })), { height: 280, unit: '분' });
+        value: recs.filter((r) => r.createdAt >= d.getTime() && r.createdAt < d.getTime() + Store.DAY).length,
+      })), { height: 280, unit: '개' });
     }
     $$('[data-p]').forEach((b) => b.onclick = () => { period = b.dataset.p; $$('[data-p]').forEach((x) => x.classList.toggle('on', x === b)); draw(); });
     draw();
@@ -544,7 +588,7 @@
             <select class="select" style="width:auto;padding:4px 8px;font-size:12px" data-mv="${n.id}" title="폴더 이동">${fs.map((f) => `<option ${f === n.folder ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>
             <button class="btn-icon" data-del="${n.id}" aria-label="삭제">✕</button></div>
           <p data-open="${n.record.id}">${esc(MathText.text(n.record.question))}</p>
-          <span class="ans">정답 · ${esc(MathText.text(n.record.answer))}</span>
+          <div class="rv"><span class="ans">${reviewLabel(n)}</span><button class="btn btn-soft btn-sm" type="button" data-retry="${n.record.id}">다시 풀기</button></div>
         </div>`).join('') || '<p class="empty" style="grid-column:1/-1">저장한 문제가 없어요. 풀이 화면에서 "오답노트에 저장"을 눌러보세요.</p>';
       $$('[data-f]').forEach((b) => b.onclick = () => { folder = b.dataset.f; draw(); });
       $('[data-newf]').onclick = () => {
@@ -560,6 +604,7 @@
       };
       $$('[data-mv]').forEach((s) => s.onchange = async () => { if (await busy(s, () => M.moveWrongNote(s.dataset.mv, s.value))) toast('폴더를 옮겼어요.'); draw(); });
       $$('[data-del]').forEach((b) => b.onclick = async () => { if (await confirmBox('오답노트에서 삭제', '이 문제를 오답노트에서 삭제할까요? 학습 기록은 남아 있어요.', '삭제', true)) busy(b, async () => { await M.deleteWrongNote(b.dataset.del); draw(); }); });
+      $$('[data-retry]').forEach((x) => x.onclick = () => openSolution(M.record(x.dataset.retry), 'retry'));
       $$('[data-open]').forEach((p) => p.onclick = () => openSolution(M.record(p.dataset.open)));
     }
     draw();
