@@ -116,12 +116,24 @@
   /** 아이디 쪽지. pw 가 없으면 보관된 비밀번호가 없는 학생이다 */
   function openSlips(list, failed, reason) {
     const site = location.origin + location.pathname.replace(/teacher\.html$/, '');
-    const slips = list.map((s) => `<div class="slip"><b>${esc(s.name)}</b><span>아이디 <strong>${esc(s.loginId)}</strong></span><span>비밀번호 ${s.pw ? `<strong>${esc(s.pw)}</strong>` : '새로 만들어야 볼 수 있어요'}</span><small>${esc(site)}</small></div>`).join('');
+    const slips = list.map((s) => `<div class="slip"><b>${esc(s.name)}</b><span>아이디 <strong>${esc(s.loginId)}</strong></span><span>비밀번호 ${s.pw ? `<strong>${esc(s.pw)}</strong>` : '없음'}</span><small>${esc(site)}</small></div>`).join('');
+    const none = list.filter((s) => !s.pw);
     const m = modal(`<div class="modal-h"><h3>${list.length > 1 ? `${list.length}명의 아이디와 비밀번호` : '아이디와 비밀번호'}</h3><button class="btn-icon" type="button" data-close aria-label="닫기">✕</button></div>
       <div class="modal-b">${failed && failed.length ? `<p class="err" style="margin-bottom:12px">만들지 못한 학생: ${esc(failed.join(', '))}${reason ? `<br>${esc(reason)}` : ''}</p>` : ''}
+        ${none.length ? `<button class="btn btn-primary btn-block" type="button" data-make style="margin-bottom:12px">비밀번호 없는 학생 ${none.length}명 비밀번호 만들기</button>` : ''}
         <div class="slips">${slips}</div></div>
       <div class="modal-f"><button class="btn btn-outline" type="button" data-close>닫기</button><button class="btn btn-outline" type="button" data-copy>복사</button><button class="btn btn-primary" type="button" data-print>인쇄</button></div>`,
     { size: 'lg' });
+    if (none.length) $('[data-make]', m.el).onclick = async (e) => {
+      const b = e.currentTarget, used = none.filter((s) => (T.students().find((x) => x.id === s.id) || {}).lastLogin);
+      if (used.length && !await confirmBox('비밀번호 만들기', `${esc(used.map((s) => s.name).join(', '))} 학생이 지금 쓰는 비밀번호는 쓸 수 없게 돼요.`, '만들기')) return;
+      busy(b, async () => {
+        b.textContent = '만드는 중...';
+        const bad = [];
+        for (const s of none) { try { s.pw = (await T.resetPassword(s.id)).pw; } catch (x) { bad.push(s.name); } }
+        m.close(); openSlips(list, bad, bad.length ? '잠시 후 다시 시도해 주세요.' : '');
+      });
+    };
     $('[data-copy]', m.el).onclick = async () => {
       const text = `${site}\n` + list.map((s) => `${s.name}\t${s.loginId}\t${s.pw || '-'}`).join('\n');
       if (await UI.copyText(text)) toast('복사했어요.');

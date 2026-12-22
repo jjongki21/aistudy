@@ -100,7 +100,7 @@
         <div class="field"><label for="pw">비밀번호</label><input class="input" id="pw" type="password" placeholder="비밀번호를 입력하세요" autocomplete="current-password"></div>
         <div class="err" id="e"></div>
         <button class="btn btn-grad btn-block" type="submit">로그인</button>
-        <p class="foot" style="margin-top:18px">아이디는 담임선생님이 나눠 드려요</p>
+        <p class="foot" style="margin-top:18px">아이디와 비밀번호는 담임선생님이 나눠 드려요</p>
         <p class="foot" style="margin-top:6px"><a href="teacher.html#/join">선생님 등록하기</a></p>
       </form></div>`;
     $('#f').onsubmit = (e) => {
