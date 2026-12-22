@@ -105,7 +105,7 @@
   const toStudent = (s) => ({ id: s.id, loginId: s.login_id, name: s.name, phone: s.phone, birth: s.birth, schoolId: s.school_id, grade: s.grade || 0, teacherId: s.teacher_id, active: s.is_active, mustChange: s.must_change_password, agreed: !!s.terms_agreed_at, joinedAt: ts(s.joined_at), lastLogin: ts(s.last_login_at) });
   const toTeacher = (t) => ({ id: t.user_id, loginId: t.login_id, name: t.name, schoolId: t.school_id, grade: t.grade, className: t.class_name, active: t.is_active, mustChange: t.must_change_password, agreed: !!t.terms_agreed_at, joinedAt: ts(t.joined_at) });
   const toInvite = (i) => ({ schoolId: i.school_id, code: i.code, teacherLimit: i.teacher_limit, active: i.is_active });
-  const toRecord = (r) => ({ id: r.id, studentId: r.student_id, subject: r.subject, question: r.question, image: '', imagePath: r.image_path, steps: r.steps || [], answer: r.answer, createdAt: ts(r.created_at), revealed: r.is_revealed, star: r.is_starred, unitId: r.unit_id, similar: [] });
+  const toRecord = (r) => ({ id: r.id, studentId: r.student_id, subject: r.subject, question: r.question, image: '', imagePath: r.image_path, steps: r.steps || [], answer: r.answer, createdAt: ts(r.created_at), revealed: r.is_revealed, star: r.is_starred, redoLeft: 2 - (r.redo_count || 0), unitId: r.unit_id, similar: [] });
   const toSimilar = (s) => ({ id: s.id, question: s.question, answer: s.answer || '', steps: s.steps || [], userAnswer: s.user_answer ?? null, correct: s.is_correct ?? null, createdAt: ts(s.created_at) });
   const toUsage = (u) => ({ id: u.id, studentId: u.student_id, cityCode: u.city_code, schoolId: u.school_id, feature: u.feature, points: u.points, at: ts(u.created_at), recordId: u.record_id });
   const toNote = (w) => ({ id: w.id, studentId: w.student_id, recordId: w.record_id, folder: w.folder, createdAt: ts(w.created_at), stage: w.review_stage, reviewOn: w.review_on ? String(w.review_on).slice(0, 10) : null });
@@ -332,6 +332,11 @@
       await signImages([r]);
       db.records.unshift(r);
       return r;
+    },
+    /** 풀이를 다시 만들어 같은 기록에 바꿔 넣는다 */
+    async redoSolution(recordId) {
+      const n = toRecord(await ai('redo', { recordId })), r = Member.record(recordId);
+      return Object.assign(r, { subject: n.subject, question: n.question, steps: n.steps, answer: n.answer, redoLeft: n.redoLeft });
     },
     async chatHistory(recordId) {
       const rows = await all(() => sb.from('chat_messages').select('*').eq('record_id', recordId).order('id'));

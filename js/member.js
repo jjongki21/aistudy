@@ -374,10 +374,11 @@
       $('[data-chat]', b).onclick = chat;
     }
 
-    function solution(solved) {
-      b.innerHTML = `${solved === true ? `<div class="solved">정답이에요! 🎉${retry ? `<small>${reviewLabel(M.wrongNotes(me.id).find((n) => n.recordId === r.id))}</small>` : ''}</div>` : ''}${qbox()}
+    function solution(solved, note) {
+      b.innerHTML = `${note ? `<div class="solved" role="status">${note}</div>` : ''}${solved === true ? `<div class="solved">정답이에요! 🎉${retry ? `<small>${reviewLabel(M.wrongNotes(me.id).find((n) => n.recordId === r.id))}</small>` : ''}</div>` : ''}${qbox()}
         <div class="steps">${r.steps.map((s, i) => `<div class="step"><span class="no">${i + 1}</span><p>${MathText.html(s)}</p></div>`).join('')}</div>
         <div class="answer"><small>정답</small><b>${MathText.html(r.answer)}</b></div>
+        ${r.redoLeft > 0 ? `<button class="linkish" type="button" data-a="redo">🔄 풀이가 이상하면 다시 만들기 (${r.redoLeft}번 남음)</button>` : ''}
         <div class="sol-actions">
           <button class="btn btn-outline" data-a="note">📒 오답노트에 저장</button>
           <button class="btn btn-outline" data-a="chat">💬 이 문제로 대화하기</button>
@@ -385,6 +386,7 @@
           <button class="btn btn-primary" data-a="sim">✦ 유사문제로 연습하기</button>
         </div>
         ${r.similar.length ? `<button class="linkish" style="margin-top:10px" data-a="simlog">유사문제 연습 기록 (${r.similar.length})</button>` : ''}`;
+      if ($('[data-a="redo"]', b)) $('[data-a="redo"]', b).onclick = redo;
       $('[data-a="note"]', b).onclick = () => openSaveNote(r);
       $('[data-a="chat"]', b).onclick = chat;
       $('[data-a="more"]', b).onclick = () => openFollowUp(m);
@@ -392,6 +394,17 @@
       if ($('[data-a="simlog"]', b)) $('[data-a="simlog"]', b).onclick = simLog;
     }
 
+    async function redo() {
+      if (!await confirmBox('풀이 다시 만들기', '지금 풀이가 새 풀이로 바뀌어요.', '다시 만들기')) return;
+      const old = MathText.text(r.answer);
+      b.innerHTML = '<div class="loading"><div class="spinner"></div><p>AI가 처음부터 다시 풀고 있어요...</p></div>';
+      try {
+        await M.redoSolution(r.id);
+        const now = MathText.text(r.answer);
+        if (!m.el.isConnected) { toast('새 풀이가 준비됐어요.'); return refresh(); }
+        solution(false, now === old ? '새 풀이예요. 정답은 그대로예요.' : `새 풀이예요. 정답이 바뀌었어요.<small>${esc(old)} → ${esc(now)}</small>`);
+      } catch (e) { toast(e.message, true); if (m.el.isConnected) solution(); }
+    }
     async function chat() {
       b.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
       let hist;
