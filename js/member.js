@@ -62,13 +62,17 @@
       <footer class="footer"><span>${esc(sc.name)} AI 학습 지원 시스템 · 초·중·고 학생 자기주도 학습 플랫폼</span><span>안전한 학습 환경 · 개인 맞춤형 AI 풀이 · 버전 ${UI.VERSION}</span></footer>`;
 
     $$('[data-dd]').forEach((dd) => {
-      $('button', dd).addEventListener('click', (e) => { e.stopPropagation(); const o = dd.classList.contains('open'); $$('[data-dd]').forEach((x) => x.classList.remove('open')); if (!o) dd.classList.add('open'); });
+      $('button', dd).addEventListener('click', (e) => { e.stopPropagation(); const o = dd.classList.contains('open'); closeMenus(); if (!o) dd.classList.add('open'); });
     });
     $('[data-act="pw"]').onclick = () => UI.passwordModal(M.changePassword);
     $('[data-act="logout"]').onclick = async () => { await M.logout(); go('login'); };
-    $('[data-act="menu"]').onclick = () => { const n = $('.mobile-nav'); n.hidden = !n.hidden; };
+    $('[data-act="menu"]').onclick = (e) => { e.stopPropagation(); const n = $('.mobile-nav'), show = n.hidden; closeMenus(); n.hidden = !show; };
   }
-  document.addEventListener('click', () => $$('[data-dd]').forEach((x) => x.classList.remove('open')));
+  function closeMenus() {
+    $$('[data-dd]').forEach((x) => x.classList.remove('open'));
+    const n = $('.mobile-nav'); if (n) n.hidden = true;
+  }
+  document.addEventListener('click', closeMenus);
 
   function recordItem(r, showDate) {
     return `<button class="ritem" data-rec="${r.id}">${subjIcon(r.subject)}

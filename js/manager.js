@@ -48,12 +48,16 @@
         </div>
       </div>`;
     $$('.side .grp>button').forEach((b) => b.onclick = () => b.parentElement.classList.toggle('open'));
-    $('[data-act="side"]').onclick = () => { document.body.classList.toggle(window.innerWidth < 760 ? 'side-open' : 'collapsed'); };
+    $('[data-act="side"]').onclick = () => { document.body.classList.toggle(window.innerWidth <= 760 ? 'side-open' : 'collapsed'); };
+    document.body.classList.remove('side-open'); // 메뉴를 골라 화면이 바뀌면 닫는다
     $('[data-act="full"]').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); };
     $('[data-act="theme"]').onclick = () => { const d = document.documentElement.classList.toggle('dark'); localStorage.setItem('aistudy_theme', d ? 'dark' : 'light'); };
     const dd = $('.user-dd');
-    $('button', dd).onclick = (e) => { e.stopPropagation(); dd.classList.toggle('open'); };
-    document.onclick = () => dd.classList.remove('open');
+    $('button', dd).onclick = (e) => { e.stopPropagation(); document.body.classList.remove('side-open'); dd.classList.toggle('open'); };
+    document.onclick = (e) => {
+      dd.classList.remove('open');
+      if (!e.target.closest('.side .grp>button, [data-act="side"]')) document.body.classList.remove('side-open');
+    };
     $('[data-act="logout"]').onclick = async () => { await A.logout(); go('login'); };
     $('[data-act="pw"]').onclick = () => UI.passwordModal(A.changePassword);
     $('[data-act="reload"]').onclick = async () => { try { await Store.sync(true); route0(); toast('최신 데이터로 갱신했어요.'); } catch (e) { toast(e.message, true); } };
