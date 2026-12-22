@@ -108,7 +108,7 @@
   const toUsage = (u) => ({ id: u.id, studentId: u.student_id, cityCode: u.city_code, schoolId: u.school_id, feature: u.feature, points: u.points, at: ts(u.created_at), recordId: u.record_id });
   const toNote = (w) => ({ id: w.id, studentId: w.student_id, recordId: w.record_id, folder: w.folder, createdAt: ts(w.created_at), stage: w.review_stage, reviewOn: w.review_on ? String(w.review_on).slice(0, 10) : null });
 
-  const toHomework = (h) => ({ id: h.id, subject: h.subject, topic: h.topic, dueOn: String(h.due_on).slice(0, 10), createdAt: ts(h.created_at), problems: h.problems || [], answers: [] });
+  const toHomework = (h) => ({ id: h.id, subject: h.subject, topic: h.topic, dueOn: String(h.due_on).slice(0, 10), createdAt: ts(h.created_at), problems: h.problems || [] });
 
   // ---------- 메모리 ----------
   const empty = () => ({ cities: [], schools: [], students: [], records: [], usage: [], wrongnotes: [], folders: [], settings: { prices: {}, models: {} }, chargeLog: [], everUsed: {}, teachers: [], invites: [], limits: {}, classList: [], unassigned: [], homeworks: [] });
@@ -162,12 +162,9 @@
     } else if (session && ROLE === 'teacher') {
       const t = await run(sb.from('teachers').select('*').eq('user_id', session.user.id).maybeSingle());
       if (t && t.is_active) {
-        const [list, free, homeworks, answers] = await Promise.all([run(sb.rpc('teacher_class').order('name')), run(sb.rpc('teacher_unassigned').order('name')),
-          all(() => sb.from('homeworks').select('*').order('created_at', { ascending: false }).order('id')),
-          all(() => sb.from('homework_answers').select('*').order('homework_id').order('student_id').order('no')), mySchool(t.school_id)]);
-        next.homeworks = homeworks.map(toHomework);
-        const byId = new Map(next.homeworks.map((h) => [h.id, h]));
-        answers.forEach((a) => { const h = byId.get(a.homework_id); if (h) h.answers.push({ studentId: a.student_id, no: a.no, answer: a.answer, correct: a.is_correct }); });
+        const [list, free, homeworks] = await Promise.all([run(sb.rpc('teacher_class').order('name')), run(sb.rpc('teacher_unassigned').order('name')),
+          run(sb.rpc('teacher_homeworks')), mySchool(t.school_id)]);
+        next.homeworks = homeworks.map((h) => Object.assign(toHomework(h), { total: h.total, done: h.done }));
         nextTeacher = toTeacher(t);
         next.classList = list.map((s) => Object.assign(toStudent(s), { monthCount: s.month_count })); next.unassigned = free.map(toStudent);
       }
@@ -215,7 +212,15 @@
   async function signIn(loginId, pw) {
     const id = loginId.toLowerCase();
     // 관리자는 이메일로 만든 계정도 쓸 수 있다
-    const { error } = await sb.auth.signInWithPassword({ email: id.includes('@') ? id : `${id}@login.aistudy.local`, password: pw });
+    const email = id.includes('@') ? id : `${id}@login.aistudy.local`;
+    let error;
+    // 한 학교는 같은 인터넷 주소를 쓴다. 한 반이 동시에 로그인하면 서버가 잠시 막으므로 기다렸다가 다시 한다
+    for (const until = Date.now() + 90000; ;) {
+      ({ error } = await sb.auth.signInWithPassword({ email, password: pw }));
+      if (!error || error.status !== 429 || Date.now() > until) break;
+      global.dispatchEvent(new CustomEvent('login-wait'));
+      await new Promise((r) => setTimeout(r, 4000 + Math.random() * 6000));
+    }
     if (error) throw new Error(error.code === 'invalid_credentials' ? '아이디 또는 비밀번호가 올바르지 않아요.' : '로그인하지 못했어요. 잠시 후 다시 시도해 주세요.');
   }
   async function changePassword(cur, next) {
@@ -428,7 +433,16 @@
     async setActive(id, active) { db.classList.find((s) => s.id === id).active = await run(sb.rpc('teacher_set_active', { p_id: id, p_active: active })); },
     async claim(ids) { const n = await run(sb.rpc('teacher_claim', { p_ids: ids })); await sync(true); return n; },
     async release(ids) { const n = await run(sb.rpc('teacher_release', { p_ids: ids })); await sync(true); return n; },
+    /** 목록에는 문제 수(total)와 다 한 학생 수(done)만 있다 */
     homeworks() { return db.homeworks; },
+    /** 문제와 학생들의 답까지 받는다. 볼 때마다 새로 받아 방금 낸 답도 보인다 */
+    async homework(id) {
+      const [h, answers] = await Promise.all([run(sb.from('homeworks').select('*').eq('id', id).single()),
+        run(sb.from('homework_answers').select('*').eq('homework_id', id).order('no'))]);
+      return Object.assign(toHomework(h), { answers: answers.map((a) => ({ studentId: a.student_id, no: a.no, answer: a.answer, correct: a.is_correct })) });
+    },
+    /** 한 문제만 바꾼다. mode: new | steps → { question, steps, answer } */
+    redoHomework(d) { return ai('homework_redo', d); },
     /** d: { subject, topic, count, difficulty } → [{ question, steps, answer }]. 아직 내지 않은 문제 */
     makeHomework(d) { return ai('homework_make', d); },
     async giveHomework(d) { await ai('homework_give', d); await sync(true).catch(console.error); },

@@ -245,5 +245,6 @@
   /** 모든 화면 하단의 회사 로고와 저작권 문구 */
   const COPYRIGHT = `<div class="copyright"><img src="img/uri.png" alt="URI" width="567" height="183"><span>© ${new Date().getFullYear()} URI Co., Ltd. All rights reserved.</span><nav><a href="terms.html" target="_blank">이용약관</a><a href="privacy.html" target="_blank"><b>개인정보처리방침</b></a></nav></div>`;
 
+  window.addEventListener('login-wait', () => toast('접속하는 사람이 많아 순서를 기다리고 있어요. 화면을 닫지 마세요.'));
   global.UI = { AGREE, COPYRIGHT, readLogo, brandLogo, VERSION, $, $$, toast, modal, confirmBox, router, go, busy, readFileAsDataURL, shrinkImage, checkPw, passwordModal, firstLogin, copyText };
 })(window);

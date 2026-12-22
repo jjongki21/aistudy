@@ -60,7 +60,7 @@
     const me = T.me();
     if (!me) return toLogin();
     if (me.mustChange || !me.agreed) return go('first');
-    const sc = Store.school(me.schoolId), list = T.students(), free = T.unassigned();
+    const sc = Store.school(me.schoolId), list = T.students(), free = T.unassigned(), hws = T.homeworks(), dr = draft.get();
     app.innerHTML = `
       <header class="topbar"><div class="topbar-in" style="justify-content:space-between">
         <span class="tb-brand">${UI.brandLogo(Store.city(sc.cityCode))}<span><b>${esc(sc.name)}</b><small>AI 학습 지원</small></span></span>
@@ -73,10 +73,11 @@
         ${free.length ? `<button class="btn btn-outline btn-block" type="button" id="claim" style="margin-bottom:14px">담임이 없는 우리 학교 학생 ${free.length}명 데려오기</button>` : ''}
         ${list.length ? '<button class="btn btn-outline btn-block" type="button" id="slips" style="margin-bottom:14px">우리 반 아이디·비밀번호 보기</button>' : ''}
         ${list.length ? `<div class="card" style="padding:8px 16px;margin-bottom:14px"><div class="card-h" style="margin:8px 0"><h3>숙제</h3><button class="btn btn-soft btn-sm" type="button" id="hw">숙제 내기</button></div>
-          ${T.homeworks().map((h) => { const n = list.filter((s) => doneCount(h, s.id) === h.problems.length).length; return `<button class="ritem" type="button" data-hw="${h.id}"><span class="rtxt"><b>${SUBJ[h.subject]} · ${esc(h.topic)}</b><small>${dueText(h.dueOn)} · ${h.problems.length}문제</small></span><span class="badge ${n === list.length ? 'green' : 'blue'}">${n}/${list.length}명 완료</span></button>`; }).join('') || '<p class="empty" style="padding:14px 0">아직 낸 숙제가 없어요.</p>'}</div>` : ''}
-        <div class="card" style="padding:8px 16px">${list.length ? list.map((s) => `
-          <button class="ritem" type="button" data-st="${s.id}"><span class="rtxt"><b>${esc(s.name)}</b><small>${esc(s.loginId)} · ${s.lastLogin ? daysAgo(s.lastLogin) + ' 접속' : '아직 접속 안 함'}</small></span>
-            ${s.active ? '' : '<span class="badge red">정지</span>'}<span class="ago">이번 달 ${s.monthCount}회</span></button>`).join('')
+          ${dr ? `<button class="ritem" type="button" id="draft"><span class="rtxt"><b>${SUBJ[dr.v.subject]} · ${esc(dr.v.topic)}</b><small>아직 학생에게 보내지 않았어요</small></span><span class="badge amber">확인 중</span></button>` : ''}
+          ${hws.map((h, i) => `<button class="ritem" type="button" data-hw="${h.id}" ${i > 2 ? 'hidden' : ''}><span class="rtxt"><b>${SUBJ[h.subject]} · ${esc(h.topic)}</b><small>${dueText(h.dueOn)} · ${h.total}문제</small></span><span class="badge ${h.done >= list.length ? 'green' : 'blue'}">${h.done}/${list.length}명 완료</span></button>`).join('') || (dr ? '' : '<p class="empty" style="padding:14px 0">아직 낸 숙제가 없어요.</p>')}
+          ${hws.length > 3 ? `<button class="btn btn-soft btn-sm btn-block" type="button" id="more" style="margin:8px 0">지난 숙제 ${hws.length - 3}개 더 보기</button>` : ''}</div>` : ''}
+        <div class="card" style="padding:12px">${list.length ? `<div class="tiles">${list.map((s) => `
+          <button class="tile" type="button" data-st="${s.id}"><b>${esc(s.name)}${s.active ? '' : ' <span class="badge red">정지</span>'}</b><small>${esc(s.loginId)} · ${s.lastLogin ? `${s.monthCount}회` : '미접속'}</small></button>`).join('')}</div>`
           : '<div class="empty">학생 추가를 눌러 이름을 넣으면<br>아이디와 비밀번호가 만들어져요.</div>'}</div>
       </main>
       <footer class="footer" style="max-width:760px">${UI.COPYRIGHT}</footer>`;
@@ -88,8 +89,10 @@
     $('#add').onclick = openAdd;
     if ($('#slips')) $('#slips').onclick = (e) => busy(e.currentTarget, async () => openSlips(await T.passwords()));
     if ($('#claim')) $('#claim').onclick = openClaim;
-    if ($('#hw')) $('#hw').onclick = () => openMake();
-    $$('[data-hw]').forEach((b) => b.onclick = () => openResult(T.homeworks().find((h) => h.id === b.dataset.hw)));
+    if ($('#hw')) $('#hw').onclick = () => (dr ? openPreview(dr) : openMake());
+    if ($('#draft')) $('#draft').onclick = () => openPreview(dr);
+    if ($('#more')) $('#more').onclick = (e) => { e.currentTarget.remove(); $$('[data-hw]').forEach((b) => { b.hidden = false; }); };
+    $$('[data-hw]').forEach((b) => b.onclick = () => busy(b, async () => openResult(await T.homework(b.dataset.hw))));
     $$('[data-st]').forEach((b) => b.onclick = () => openStudent(list.find((s) => s.id === b.dataset.st)));
   }
   document.addEventListener('click', () => { const d = $('#me'); if (d) d.classList.remove('open'); });
@@ -98,59 +101,137 @@
 
   // ---------------------------------------------------------------- 숙제
   const SUBJ = Store.SUBJECTS;
-  const doneCount = (h, id) => h.answers.filter((a) => a.studentId === id).length;
+  // 만든 문제는 보내기 전까지 이 브라우저에 둔다. 창을 닫아도 이어서 확인할 수 있다
+  const draft = {
+    key: () => `aistudy_hw_draft_${T.me().id}`,
+    get() { try { return JSON.parse(localStorage.getItem(this.key())); } catch (e) { return null; } },
+    set(d) { try { localStorage.setItem(this.key(), JSON.stringify(d)); } catch (e) { /* 저장 공간이 없으면 이어 하기만 안 된다 */ } },
+    clear() { localStorage.removeItem(this.key()); },
+  };
   const dueText = (d) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일까지`;
   const steps = (p) => `<div class="steps" style="margin-top:8px">${p.steps.map((s, i) => `<div class="step"><span class="no">${i + 1}</span><p>${MathText.html(s)}</p></div>`).join('')}</div>`;
   const answerBox = (p) => `<details><summary>정답과 풀이</summary><p style="margin-top:8px"><b>정답 ${MathText.html(p.answer)}</b></p>${steps(p)}</details>`;
 
   function openMake(old) {
-    const today = Store.util.fmtDate(new Date()), d = Object.assign({ subject: 'math', topic: '', count: 5, difficulty: 'normal', dueOn: Store.util.fmtDate(new Date(Date.now() + 2 * Store.DAY)) }, old);
+    const d = Object.assign({ subject: 'math', topic: '', count: 5, difficulty: 'normal' }, old);
     const opts = (list, v) => list.map(([k, l]) => `<option value="${k}" ${String(k) === String(v) ? 'selected' : ''}>${l}</option>`).join('');
     const m = modal(`${head('숙제 내기')}<form data-f novalidate style="display:contents"><div class="modal-b">
         <div class="field"><label for="hs">과목</label><select class="select" id="hs">${opts(['math', 'english', 'science'].map((k) => [k, SUBJ[k]]), d.subject)}</select></div>
         <div class="field"><label for="ht">숙제 내용</label><input class="input" id="ht" maxlength="60" autocomplete="off" placeholder="예) 분수의 덧셈" value="${esc(d.topic)}"></div>
         <div class="two"><div class="field"><label for="hc">문제 수</label><select class="select" id="hc">${opts([[3, '3문제'], [5, '5문제'], [10, '10문제']], d.count)}</select></div>
           <div class="field"><label for="hd">난이도</label><select class="select" id="hd">${opts([['easy', '쉬움'], ['normal', '보통'], ['hard', '어려움']], d.difficulty)}</select></div></div>
-        <div class="field"><label for="hu">마감일</label><input class="input" type="date" id="hu" min="${today}" value="${d.dueOn}"></div>
         <div class="err" data-e></div></div>
       <div class="modal-f"><button class="btn btn-primary btn-block" type="submit">AI로 문제 만들기</button></div></form>`);
     const err = (msg) => { $('[data-e]', m.el).textContent = msg; }, btn = $('[type=submit]', m.el);
     $('[data-f]', m.el).onsubmit = (e) => {
       e.preventDefault(); err('');
-      const v = { subject: $('#hs', m.el).value, topic: $('#ht', m.el).value.trim(), count: Number($('#hc', m.el).value), difficulty: $('#hd', m.el).value, dueOn: $('#hu', m.el).value };
+      const v = { subject: $('#hs', m.el).value, topic: $('#ht', m.el).value.trim(), count: Number($('#hc', m.el).value), difficulty: $('#hd', m.el).value };
       if (!v.topic) return err('숙제 내용을 입력하세요.');
-      if (!v.dueOn || v.dueOn < today) return err('마감일은 오늘이나 그 뒤로 정해 주세요.');
-      btn.textContent = '만드는 중... 1분쯤 걸려요';
-      busy(btn, async () => { const list = await T.makeHomework(v); m.close(); openPreview(v, list); }, (msg) => { btn.textContent = 'AI로 문제 만들기'; err(msg); });
+      btn.textContent = '만드는 중...';
+      busy(btn, async () => {
+        const dr = { v, dueOn: Store.util.fmtDate(new Date(Date.now() + 2 * Store.DAY)), list: await T.makeHomework(v) };
+        draft.set(dr); m.close(); openPreview(dr);
+      }, (msg) => { btn.textContent = 'AI로 문제 만들기'; err(msg); });
     };
   }
 
-  /** 만든 문제를 선생님이 확인하고, 마음에 안 드는 것은 빼고 낸다 */
-  function openPreview(v, list) {
-    const m = modal(`${head(`${SUBJ[v.subject]} · ${esc(v.topic)}`)}<div class="modal-b" data-l></div>
-      <div class="modal-f"><button class="btn btn-outline" type="button" data-re>다시 만들기</button><button class="btn btn-primary" type="button" data-ok></button></div>`, { size: 'lg', locked: true });
-    const draw = () => {
-      $('[data-l]', m.el).innerHTML = list.map((p, i) => `<div class="sim-card"><div class="hw-q"><p>${i + 1}. ${MathText.html(p.question)}</p>${list.length > 1 ? `<button class="btn-icon" type="button" data-rm="${i}" aria-label="${i + 1}번 빼기">✕</button>` : ''}</div>${answerBox(p)}</div>`).join('');
-      $('[data-ok]', m.el).textContent = `${list.length}문제 내기`;
-      $$('[data-rm]', m.el).forEach((b) => b.onclick = () => { list.splice(Number(b.dataset.rm), 1); draw(); });
+  /** 선생님이 문제를 하나씩 확인하고(p.ok), 최종 확인을 눌러야 학생에게 보낸다 */
+  function openPreview(dr) {
+    const { v, list } = dr, today = Store.util.fmtDate(new Date());
+    if (dr.dueOn < today) dr.dueOn = today;
+    const m = modal(`${head(`${SUBJ[v.subject]} · ${esc(v.topic)}`)}<div class="modal-b">
+        <div class="field"><label for="hu">마감일</label><input class="input" type="date" id="hu" min="${today}" value="${dr.dueOn}"></div><div data-l></div></div>
+      <div class="modal-f"><button class="btn btn-outline" type="button" data-re>모두 버리기</button><button class="btn btn-primary" type="button" data-ok></button></div>`, { size: 'lg', locked: true, onClose: pageClass });
+    const box = $('[data-l]', m.el), okBtn = $('[data-ok]', m.el), due = $('#hu', m.el);
+    const save = () => { if (m.el.isConnected || draft.get()) draft.set(dr); };
+    const foot = () => { const n = list.filter((p) => p.ok).length; okBtn.disabled = n < list.length; okBtn.textContent = n < list.length ? `확인 ${n}/${list.length}` : '최종 확인'; };
+    due.onchange = () => { dr.dueOn = due.value; save(); };
+    const number = () => $$('[data-n]', box).forEach((e, i) => { e.textContent = `${i + 1}. `; });
+    const card = (p) => {
+      const el = document.createElement('div');
+      el.className = 'sim-card';
+      const draw = () => {
+        el.innerHTML = `<div class="hw-q"><p><span data-n></span>${MathText.html(p.question)}</p>${list.length > 1 ? '<button class="btn-icon" type="button" data-rm aria-label="이 문제 빼기">✕</button>' : ''}</div>
+          ${p.ok ? '<button class="btn btn-soft btn-sm" type="button" data-un style="margin-top:8px">✓ 확인함 · 다시 보기</button>' : `<p style="margin-top:8px"><b>정답 ${MathText.html(p.answer)}</b></p>${steps(p)}
+          <div class="hw-act"><button class="btn btn-outline btn-sm" type="button" data-do="new">문제 바꾸기</button><button class="btn btn-outline btn-sm" type="button" data-do="steps">풀이 바꾸기</button><button class="btn btn-outline btn-sm" type="button" data-edit>직접 고치기</button></div>
+          <button class="btn btn-primary btn-sm btn-block" type="button" data-yes>이 문제 확인</button>`}`;
+        number(); foot();
+        const on = (s, f) => { const b = $(s, el); if (b) b.onclick = () => f(b); };
+        const set = (x) => { Object.assign(p, x); save(); draw(); };
+        on('[data-rm]', () => { list.splice(list.indexOf(p), 1); el.remove(); save(); all(); });
+        on('[data-un]', () => set({ ok: false }));
+        on('[data-yes]', () => set({ ok: true }));
+        on('[data-edit]', () => openFix(p, (x) => set(Object.assign(x, { ok: false }))));
+        $$('[data-do]', el).forEach((b) => b.onclick = async () => {
+          const label = b.textContent, btns = $$('button', el);
+          btns.forEach((x) => { x.disabled = true; }); b.textContent = '만드는 중...';
+          try {
+            set(Object.assign(await T.redoHomework({ subject: v.subject, topic: v.topic, difficulty: v.difficulty, mode: b.dataset.do, question: p.question, avoid: list.map((x) => x.question) }), { ok: false }));
+          } catch (e) { btns.forEach((x) => { x.disabled = false; }); b.textContent = label; toast(e.message, true); }
+        });
+      };
+      box.appendChild(el); draw();
     };
-    draw();
-    $('[data-re]', m.el).onclick = () => { m.close(); openMake(v); };
-    $('[data-ok]', m.el).onclick = (e) => busy(e.currentTarget, async () => { await T.giveHomework(Object.assign({}, v, { problems: list })); m.close(); toast('숙제를 냈어요.'); pageClass(); });
+    const all = () => { box.innerHTML = ''; list.forEach(card); };
+    all();
+    $('[data-re]', m.el).onclick = async () => {
+      if (!await confirmBox('모두 버리기', '만든 문제가 모두 사라져요. 다시 만들면 포인트가 또 차감돼요.', '버리기', true)) return;
+      draft.clear(); m.close(); openMake(v);
+    };
+    okBtn.onclick = async () => {
+      if (!due.value || due.value < today) return toast('마감일은 오늘이나 그 뒤로 정해 주세요.', true);
+      if (!await confirmBox('학생들에게 보내기', `우리 반 ${T.students().length}명에게 ${list.length}문제를 보내요.<br>${dueText(due.value)} 풀 수 있고, 보낸 뒤에는 문제를 고칠 수 없어요.`, '보내기')) return;
+      busy(okBtn, async () => { await T.giveHomework(Object.assign({}, v, { dueOn: due.value, problems: list })); draft.clear(); m.close(); toast('학생들에게 숙제를 보냈어요.'); });
+    };
+  }
+
+  /** 문제·정답·풀이를 직접 고친다. 손대지 않은 칸은 원래 수식을 그대로 둔다 */
+  function openFix(p, done) {
+    const old = { q: MathText.text(p.question), a: MathText.text(p.answer), s: p.steps.map((x) => MathText.text(x).replace(/\s*\n\s*/g, ' ')).join('\n') };
+    const m = modal(`${head('직접 고치기')}<form data-f novalidate style="display:contents"><div class="modal-b">
+        <div class="field"><label for="fq">문제</label><textarea class="textarea" id="fq" rows="4" maxlength="2000">${esc(old.q)}</textarea></div>
+        <div class="field"><label for="fa">정답</label><input class="input" id="fa" maxlength="200" autocomplete="off" value="${esc(old.a)}"></div>
+        <div class="field"><label for="fs">풀이 (한 줄에 한 단계)</label><textarea class="textarea" id="fs" rows="6">${esc(old.s)}</textarea></div>
+        <div class="err" data-e></div></div>
+      <div class="modal-f"><button class="btn btn-primary btn-block" type="submit">저장</button></div></form>`, { locked: true });
+    $('[data-f]', m.el).onsubmit = (e) => {
+      e.preventDefault();
+      const q = $('#fq', m.el).value.trim(), a = $('#fa', m.el).value.trim(), st = $('#fs', m.el).value.split('\n').map((x) => x.trim()).filter(Boolean);
+      const bad = !q || !a ? '문제와 정답을 입력하세요.' : st.length > 10 ? '풀이는 10줄까지 쓸 수 있어요.' : st.some((x) => x.length > 1000) ? '풀이 한 줄은 1000자까지 쓸 수 있어요.' : '';
+      if (bad) { $('[data-e]', m.el).textContent = bad; return; }
+      m.close();
+      done({ question: q === old.q.trim() ? p.question : q, answer: a === old.a.trim() ? p.answer : a, steps: st.join('\n') === old.s.trim() ? p.steps : st });
+    };
   }
 
   function openResult(h) {
     const list = T.students(), total = h.problems.length;
+    const nm = (s) => (list.filter((x) => x.name === s.name).length > 1 ? `${s.name}(${s.loginId.slice(-3)})` : s.name); // 같은 이름은 아이디 끝자리로 구별
+    const rows = list.map((s) => { const a = h.answers.filter((x) => x.studentId === s.id); return { s, a, right: a.filter((x) => x.correct).length }; });
+    const none = rows.filter((r) => !r.a.length), did = rows.filter((r) => r.a.length).sort((x, y) => x.right - y.right);
+    const byStudent = () => `
+      ${none.length ? `<h4>아직 안 한 학생 ${none.length}명</h4><p class="names">${none.map((r) => `<span>${esc(nm(r.s))}</span>`).join('')}</p>` : ''}
+      ${did.length ? `<h4>푼 학생 ${did.length}명</h4><div class="tiles">${did.map((r) => `<button class="tile" type="button" data-s="${r.s.id}"><b>${esc(nm(r.s))}</b><small>${r.a.length < total ? `${r.a.length}문제 풂 · ` : ''}<span class="${r.right === total ? 'ok' : 'no'}">${r.right}/${total} 맞음</span></small></button>`).join('')}</div>` : ''}`;
+    const byProblem = () => h.problems.map((p, i) => {
+      const a = did.map((r) => ({ name: nm(r.s), x: r.a.find((x) => x.no === i + 1) })).filter((r) => r.x), w = a.filter((r) => !r.x.correct);
+      const groups = {}; w.forEach((r) => { (groups[`=${r.x.answer}`] = groups[`=${r.x.answer}`] || []).push(r.name); });
+      return `<div class="sim-card"><p style="font-weight:600;white-space:pre-wrap">${i + 1}. ${MathText.html(p.question)}</p>
+        <div class="res ${w.length ? 'no' : a.length ? 'ok' : ''}">${a.length ? `${a.length}명 중 ${a.length - w.length}명 맞음` : '아직 푼 학생이 없어요'}</div>
+        ${w.length ? `<details><summary>틀린 답 보기</summary>${Object.entries(groups).sort((x, y) => y[1].length - x[1].length).map(([k, n]) => `<p style="margin-top:6px"><b>${esc(k.slice(1))}</b> · ${n.length}명 (${esc(n.join(', '))})</p>`).join('')}</details>` : ''}${answerBox(p)}</div>`;
+    }).join('');
     const m = modal(`${head(`${SUBJ[h.subject]} · ${esc(h.topic)}`)}<div class="modal-b">
-        <h4>학생별</h4>
-        <div style="margin-bottom:18px">${list.map((s) => { const a = h.answers.filter((x) => x.studentId === s.id); const wrong = a.filter((x) => !x.correct).map((x) => x.no); return `
-          <div class="ritem"><span class="rtxt"><b>${esc(s.name)}</b><small>${!a.length ? '아직 안 했어요' : (a.length < total ? `${a.length}/${total}문제 풀었어요` : '다 했어요') + (wrong.length ? ` · 틀린 문제 ${wrong.join(', ')}번` : '')}</small></span>
-            ${a.length ? `<span class="badge ${a.length === total ? 'green' : 'amber'}">${a.length - wrong.length}/${total} 맞음</span>` : '<span class="badge gray">미제출</span>'}</div>`; }).join('')}</div>
-        <h4>문제별</h4>
-        ${h.problems.map((p, i) => { const a = h.answers.filter((x) => x.no === i + 1 && list.some((s) => s.id === x.studentId)); const w = a.filter((x) => !x.correct); return `<div class="sim-card"><p style="font-weight:600;white-space:pre-wrap">${i + 1}. ${MathText.html(p.question)}</p>
-          <div class="res ${w.length ? 'no' : a.length ? 'ok' : ''}">${a.length ? `${a.length}명 중 ${a.length - w.length}명 맞음` : '아직 푼 학생이 없어요'}</div>
-          ${w.length ? `<p style="font-size:13px;margin-top:4px">틀린 답: ${w.map((x) => `${esc(list.find((s) => s.id === x.studentId).name)} (${esc(x.answer)})`).join(', ')}</p>` : ''}${answerBox(p)}</div>`; }).join('')}</div>
+        <div class="two" style="margin-bottom:14px"><button class="btn btn-sm" type="button" data-t="0">학생별</button><button class="btn btn-sm" type="button" data-t="1">문제별</button></div><div data-l></div></div>
       <div class="modal-f"><button class="btn btn-danger" type="button" data-del>숙제 지우기</button><button class="btn btn-outline" type="button" data-close>닫기</button></div>`, { size: 'lg' });
+    const show = (t) => {
+      $$('[data-t]', m.el).forEach((b, i) => { b.className = `btn btn-sm ${i === t ? 'btn-primary' : 'btn-outline'}`; b.onclick = () => show(i); });
+      $('[data-l]', m.el).innerHTML = t ? byProblem() : byStudent();
+      $$('[data-s]', m.el).forEach((b) => b.onclick = () => {
+        const r = did.find((x) => x.s.id === b.dataset.s);
+        modal(`${head(`${esc(nm(r.s))} · ${r.right}/${total} 맞음`)}<div class="modal-b">${h.problems.map((p, i) => { const x = r.a.find((y) => y.no === i + 1); return `<div class="sim-card"><p style="font-weight:600;white-space:pre-wrap">${i + 1}. ${MathText.html(p.question)}</p>
+          <div class="res ${x ? (x.correct ? 'ok' : 'no') : ''}">${!x ? '아직 안 풀었어요' : x.correct ? `맞음 · ${esc(x.answer)}` : `틀림 · 낸 답 ${esc(x.answer)} · 정답 ${MathText.html(p.answer)}`}</div></div>`; }).join('')}</div>`);
+      });
+    };
+    show(0);
     $('[data-del]', m.el).onclick = async (e) => {
       const b = e.currentTarget;
       if (!await confirmBox('숙제 지우기', '학생들이 낸 답도 함께 지워지고 되돌릴 수 없어요.', '지우기', true)) return;
@@ -197,9 +278,10 @@
       const b = e.currentTarget, used = none.filter((s) => (T.students().find((x) => x.id === s.id) || {}).lastLogin);
       if (used.length && !await confirmBox('비밀번호 만들기', `${esc(used.map((s) => s.name).join(', '))} 학생이 지금 쓰는 비밀번호는 쓸 수 없게 돼요.`, '만들기')) return;
       busy(b, async () => {
-        b.textContent = '만드는 중...';
-        const bad = [];
-        for (const s of none) { try { s.pw = (await T.resetPassword(s.id)).pw; } catch (x) { bad.push(s.name); } }
+        const bad = [], show = (n) => { b.textContent = `만드는 중... ${n}/${none.length}`; };
+        show(0);
+        let n = 0;
+        for (let i = 0; i < none.length; i += 5) await Promise.all(none.slice(i, i + 5).map(async (s) => { try { s.pw = (await T.resetPassword(s.id)).pw; } catch (x) { bad.push(s.name); } show(++n); }));
         m.close(); openSlips(list, bad, bad.length ? '잠시 후 다시 시도해 주세요.' : '');
       });
     };
@@ -218,7 +300,7 @@
 
   function openStudent(s) {
     const m = modal(`${head(esc(s.name))}<div class="modal-b" style="display:grid;gap:10px">
-      <p style="color:var(--text-2)">아이디 <b>${esc(s.loginId)}</b> · 이번 달 ${s.monthCount}회 사용</p>
+      <p style="color:var(--text-2)">아이디 <b>${esc(s.loginId)}</b><br>이번 달 ${s.monthCount}회 사용 · ${s.lastLogin ? daysAgo(s.lastLogin) + ' 접속' : '아직 접속 안 함'}</p>
       <button class="btn btn-primary" type="button" data-see>비밀번호 보기</button>
       <button class="btn btn-outline" type="button" data-pw>비밀번호 새로 만들기</button>
       <button class="btn btn-outline" type="button" data-on>${s.active ? '사용 정지' : '다시 사용하게 하기'}</button>
@@ -238,13 +320,32 @@
   }
 
   function openClaim() {
-    const m = modal(`${head('우리 반으로 데려오기')}<div class="modal-b">${T.unassigned().map((s) => `
-        <label class="ritem"><input type="checkbox" value="${s.id}"><span class="rtxt"><b>${esc(s.name)}</b><small>${esc(s.loginId)}${s.grade ? ` · ${s.grade}학년` : ''}</small></span></label>`).join('')}</div>
-      <div class="modal-f"><button class="btn btn-primary btn-block" type="button" data-ok>데려오기</button></div>`);
-    $('[data-ok]', m.el).onclick = (e) => {
-      const ids = $$('input:checked', m.el).map((i) => i.value);
+    const free = T.unassigned();
+    const m = modal(`${head('우리 반으로 데려오기')}<div class="modal-b">
+        <div class="field"><label for="cq">이름으로 찾기 (명단을 붙여넣어도 돼요)</label><textarea class="textarea" id="cq" rows="2" placeholder="김하늘 이바다 박나무"></textarea></div>
+        <label class="ritem"><input type="checkbox" data-all><span class="rtxt"><b data-c></b></span></label>
+        ${free.map((s) => `<label class="ritem" data-row><input type="checkbox" value="${s.id}"><span class="rtxt"><b>${esc(s.name)}</b><small>${esc(s.loginId)}${s.grade ? ` · ${s.grade}학년` : ''}</small></span></label>`).join('')}</div>
+      <div class="modal-f"><button class="btn btn-primary btn-block" type="button" data-ok></button></div>`);
+    const rows = $$('[data-row]', m.el), all = $('[data-all]', m.el), ok = $('[data-ok]', m.el);
+    const shown = () => rows.filter((r) => !r.hidden), picked = () => rows.map((r) => $('input', r)).filter((i) => i.checked);
+    const count = () => {
+      const v = shown(), n = picked().length;
+      $('[data-c]', m.el).textContent = `보이는 학생 ${v.length}명 모두 선택`;
+      all.checked = v.length > 0 && v.every((r) => $('input', r).checked);
+      ok.textContent = n ? `${n}명 데려오기` : '데려오기';
+    };
+    $('#cq', m.el).oninput = (e) => {
+      const q = e.target.value.split(/[\s,]+/).filter((w) => w && !/^\d+[.)]?$/.test(w));
+      rows.forEach((r, i) => { r.hidden = q.length > 0 && !q.some((w) => free[i].name.includes(w)); });
+      count();
+    };
+    all.onchange = () => { shown().forEach((r) => { $('input', r).checked = all.checked; }); count(); };
+    rows.forEach((r) => { $('input', r).onchange = count; });
+    count();
+    ok.onclick = () => {
+      const ids = picked().map((i) => i.value);
       if (!ids.length) return toast('학생을 선택하세요.', true);
-      busy(e.currentTarget, async () => { const n = await T.claim(ids); m.close(); toast(`${n}명을 데려왔어요.`); pageClass(); });
+      busy(ok, async () => { const n = await T.claim(ids); m.close(); toast(`${n}명을 데려왔어요.`); pageClass(); });
     };
   }
 
