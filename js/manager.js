@@ -575,18 +575,48 @@
   }
 
   // ---------------------------------------------------------------- AI 모델 관리
+  const won = (v) => `${v < 10 ? v.toFixed(1) : num(Math.round(v))}원`;
+  const UNIT = { solve: '1문제', similar: '1문제', chat: '질문 1번', recommend: '3문제', homework: '1회 (3~10문제)', diagnosis: '10문제' };
   function pageModels() {
-    const cur = A.settings().models;
+    const { models: cur, prices } = A.settings();
     shell('aimodelsetting', '시스템 설정', 'AI 모델 관리', `
-      <form class="card" id="f"><div class="card-h"><h3>기능별 사용 모델</h3></div><div class="card-b">
-        <div class="price-grid">${Object.entries(FEAT).map(([k, v]) => `
-          <div class="price-item"><span class="label">${v}</span><select class="select" name="${k}">${Store.MODELS.map((m) => `<option value="${m.id}" ${cur[k] === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select></div>`).join('')}</div>
-        <div style="display:flex;justify-content:flex-end;margin-top:18px"><button class="btn btn-primary">저장</button></div>
-      </div></form>`);
+      <form class="card" id="f"><div class="card-h"><h3>기능별 사용 모델과 예상 비용</h3></div><div class="card-b">
+        <div class="model-grid" id="g"><p class="hint">비용을 불러오는 중…</p></div>
+        <div style="display:flex;justify-content:flex-end;margin-top:18px"><button class="btn btn-primary" disabled>저장</button></div>
+      </div></form>
+      <div class="card"><div class="card-h"><h3>자동으로 정해지는 기능</h3></div><div id="t1"></div></div>
+      <div class="card"><div class="card-h"><h3>모델 단가 <small>토큰 100만 개당 · 1달러 ${num(Store.KRW_PER_USD)}원 기준</small></h3></div><div id="t2"></div></div>`);
+    const short = (id) => Store.MODELS.find((m) => m.id === id);
+    const usd = (v) => `$${v.toFixed(2)} <small style="color:var(--text-3)">(${num(Math.round(v * Store.KRW_PER_USD))}원)</small>`;
+    table($('#t2'), [
+      { key: 'name', label: '모델', render: (m) => `<b>${esc(m.name)}</b>` },
+      { key: 'in', label: '입력', render: (m) => usd(m.usd[0]) }, { key: 'out', label: '출력', render: (m) => usd(m.usd[1]) },
+    ], Store.MODELS);
+    A.aiCosts().then((cost) => {
+      if (!$('#g')) return; // 불러오는 동안 다른 메뉴로 옮겼다
+      const basis = (c) => (c.calls ? `최근 ${num(c.calls)}건 평균` : '예상치 (사용 기록 없음)');
+      $('#g').innerHTML = Object.entries(FEAT).map(([k, v]) => `
+        <fieldset class="model-item"><legend>${v}</legend><p class="model-sub">${UNIT[k]} 기준 · 차감 ${num(prices[k])}p</p>
+          ${Store.MODELS.map((m) => { const c = cost(k, m.id); return `
+          <label class="model-row"><input type="radio" name="${k}" value="${m.id}" ${cur[k] === m.id ? 'checked' : ''}>
+            <span class="model-name"><b>${esc(m.name)}</b> <small>${esc(m.label)}</small></span><span class="model-cost">약 ${won(c.krw)}</span>
+            <small class="model-more">1,000건 약 ${num(Math.round(c.krw * 1000))}원${c.ms ? ` · 약 ${Math.max(1, Math.round(c.ms / 1000))}초` : ''}<br>입력 ${num(c.input)} · 출력 ${num(c.output)} 토큰<br>${basis(c)}</small></label>`; }).join('')}
+        </fieldset>`).join('');
+      $('#f .btn-primary').disabled = false;
+      const redo = cur.solve.includes('haiku') ? 'claude-sonnet-5-6' : cur.solve;
+      table($('#t1'), [
+        { key: 'name', label: '기능' }, { key: 'model', label: '모델', render: (r) => esc(short(r.id).name) },
+        { key: 'krw', label: '1건 비용', render: (r) => `약 ${won(r.c.krw)}` }, { key: 'price', label: '차감', render: () => '0p' },
+        { key: 'basis', label: '근거', render: (r) => basis(r.c) },
+      ], [
+        { name: '채점', id: 'claude-haiku-5-5', c: cost('grade', 'claude-haiku-5-5') },
+        { name: '풀이 다시 만들기', id: redo, c: cost('redo', redo) },
+      ]);
+    }).catch((e) => { if ($('#g')) $('#g').innerHTML = `<p class="hint">${esc(e.message)}</p>`; });
     $('#f').onsubmit = (e) => {
       e.preventDefault();
-      const p = {}; $$('#f select').forEach((s) => { p[s.name] = { model: s.value }; });
-      busy($('#f .btn-primary'), async () => { await A.saveFeatures(p); toast('저장했어요.'); });
+      const p = {}; $$('#f input:checked').forEach((s) => { p[s.name] = { model: s.value }; });
+      busy($('#f .btn-primary'), async () => { await A.saveFeatures(p); toast('저장했어요.'); pageModels(); });
     };
   }
 

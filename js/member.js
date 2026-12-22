@@ -338,6 +338,9 @@
   /** 문제 끝에 있는 보기 "1) ... 2) ..." 를 떼어 낸다. 객관식이 아니거나 여러 개를 고르는 문제면 null */
   function splitChoices(question) {
     const lines = String(question).trim().split('\n');
+    while (lines.length > 1 && (!lines[lines.length - 1].trim() || /^(?!\s*[1-9①-⑨]\)?).{0,20}번호.{0,12}(쓰|써|적|고르|입력|선택)/.test(lines[lines.length - 1]))) lines.pop(); // 보기 뒤에 붙은 "번호를 쓰시오"
+    const one = lines[lines.length - 1].match(/^(.*\S)\s+(1\)\s+\S.*\s2\)\s+\S.*)$/);
+    if (one && one[1].split('(').length === one[1].split(')').length) lines.splice(-1, 1, one[1], one[2]); // 질문과 보기를 한 줄에 쓴 경우
     if (/^\s*1\).+\s2\)\s*\S/.test(lines[lines.length - 1])) lines.push(...lines.pop().split(/\s+(?=[2-9]\)\s*\S)/)); // 한 줄에 이어 쓴 보기
     const opts = [];
     while (lines.length) {

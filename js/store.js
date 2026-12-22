@@ -23,10 +23,17 @@
   const SUBJECTS = { math: '수학', english: '영어', science: '과학', etc: '기타' };
   const LEVELS = { elementary: '초등학교', middle: '중학교', high: '고등학교' };
   const MODELS = [
-    { id: 'claude-haiku-5-5', label: 'Haiku 5.5 · 빠르고 저렴' },
-    { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6 · 균형' },
-    { id: 'claude-opus-5-6', label: 'Opus 5.6 · 고난도' },
+    // usd: 100만 토큰당 [입력, 출력] 달러
+    { id: 'claude-haiku-5-5', name: 'Haiku 5.5', label: '저렴', usd: [0.1, 0.5] },
+    { id: 'claude-sonnet-5-6', name: 'Sonnet 5.6', label: '정확', usd: [2, 10] },
+    { id: 'claude-opus-5-6', name: 'Opus 5.6', label: '가장 정확', usd: [4, 20] },
   ];
+  const KRW_PER_USD = 1400;
+  // 아직 쓴 기록이 없는 조합의 어림값: [입력, Haiku 출력, 그 밖의 모델 출력] 토큰. 2026-12-22 실제 호출을 기준으로 잡았다
+  const TOKENS = {
+    solve: [2100, 1090, 420], similar: [1500, 950, 510], chat: [1180, 345, 345], recommend: [1400, 1500, 700],
+    homework: [1800, 2700, 1410], diagnosis: [2120, 6100, 2860], grade: [770, 40, 40], redo: [2110, 1400, 550],
+  };
 
   // ---------- 유틸 ----------
   const DAY = 86400000;
@@ -666,6 +673,15 @@
       return { counts, total: recs.length, records: recs };
     },
     settings() { return db.settings; },
+    /** (기능, 모델) → 1건 예상 비용. calls 가 0 이면 기록이 없어 어림한 값이다 */
+    async aiCosts() {
+      const rows = await run(sb.rpc('manager_ai_costs'));
+      return (feature, id) => {
+        const m = MODELS.find((x) => x.id === id), r = rows.find((x) => x.feature === feature && x.model === id), t = TOKENS[feature];
+        const input = r ? r.input_tokens : t[0], output = r ? r.output_tokens : t[id.includes('haiku') ? 1 : 2];
+        return { input, output, calls: r ? r.calls : 0, ms: r ? r.ms : null, krw: (input * m.usd[0] + output * m.usd[1]) / 1e6 * KRW_PER_USD };
+      };
+    },
     /** patch: { solve: { price } | { model }, ... } */
     async saveFeatures(patch) {
       const rows = await Promise.all(Object.entries(patch).map(([k, v]) => runOne(sb.from('feature_settings').update(v).eq('feature', k))));
@@ -674,7 +690,7 @@
   };
 
   global.Store = {
-    FEATURES, SUBJECTS, LEVELS, MODELS, DAY,
+    FEATURES, SUBJECTS, LEVELS, MODELS, KRW_PER_USD, DAY,
     load: () => db, sync, school, city, student,
     Member, Teacher, Manager,
     util: { fmtDate, fmtDateTime, daysAgo, startOfMonth, startOfWeek, num, esc, pad },
