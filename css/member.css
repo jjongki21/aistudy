@@ -253,3 +253,4 @@ label.ritem{cursor:pointer}
 .due .btn{flex:none}
 .wcard .rv{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .wcard .rv .ans{align-self:center}
+.mathbar .input:not([data-math]){font-family:inherit}
