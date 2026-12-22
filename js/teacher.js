@@ -37,6 +37,7 @@
         <div class="field"><label for="id">아이디</label><input class="input" id="id" placeholder="영문 소문자/숫자 3~20자" autocomplete="username" autocapitalize="none"></div>
         <div class="field"><label for="pw">비밀번호</label><input class="input" id="pw" type="password" placeholder="영문과 숫자를 섞어 8자 이상" autocomplete="new-password"></div>
         <div class="field"><label for="pw2">비밀번호 한 번 더</label><input class="input" id="pw2" type="password" autocomplete="new-password"></div>
+        ${UI.AGREE}
         <div class="err" id="e"></div><button class="btn btn-grad btn-block" type="submit">등록하고 시작하기</button>`);
       $('#f').onsubmit = (e) => {
         e.preventDefault(); err('');
@@ -47,6 +48,7 @@
         if (!/^[a-z0-9]{3,20}$/.test(d.loginId)) return err('아이디는 영문 소문자/숫자 3~20자로 입력하세요.');
         const bad = UI.checkPw(pw) || (pw !== $('#pw2').value ? '두 비밀번호가 서로 달라요.' : '');
         if (bad) return err(bad);
+        if (!$('#agree').checked) return err('이용약관과 개인정보처리방침에 동의해 주세요.');
         busy($('#f button'), async () => { await T.signup(d); go('class'); }, err);
       };
     };
@@ -57,7 +59,7 @@
   function pageClass() {
     const me = T.me();
     if (!me) return toLogin();
-    if (me.mustChange) return go('first');
+    if (me.mustChange || !me.agreed) return go('first');
     const sc = Store.school(me.schoolId), list = T.students(), free = T.unassigned();
     app.innerHTML = `
       <header class="topbar"><div class="topbar-in" style="justify-content:space-between">
@@ -205,7 +207,7 @@
   // ---------------------------------------------------------------- 라우팅
   UI.router({
     join: pageJoin,
-    first: () => { const me = T.me(); if (!me) return toLogin(); if (!me.mustChange) return go('class'); UI.firstLogin(esc(me.name) + ' 선생', T.firstPassword, () => go('class'), async () => { await T.logout(); toLogin(); }); },
+    first: () => { const me = T.me(); if (!me) return toLogin(); if (!me.mustChange && me.agreed) return go('class'); UI.firstLogin(esc(me.name) + ' 선생', me, T, () => go('class'), async () => { await T.logout(); toLogin(); }); },
     class: pageClass,
   }, () => (T.me() ? go('class') : toLogin()), () => Store.sync())();
 })();

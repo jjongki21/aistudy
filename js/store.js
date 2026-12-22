@@ -100,8 +100,8 @@
     code: c.code, name: c.name, sido: c.sido, sigungu: c.sigungu, logo: c.logo_url || '', status: c.is_active ? 'active' : 'inactive',
     balance: a ? a.balance : 0, monthly: a ? a.monthly_amount : 0, start: (a && a.contract_start) || '', end: (a && a.contract_end) || '', contractActive: !!(a && a.contract_active),
   });
-  const toStudent = (s) => ({ id: s.id, loginId: s.login_id, name: s.name, phone: s.phone, birth: s.birth, schoolId: s.school_id, grade: s.grade || 0, teacherId: s.teacher_id, active: s.is_active, mustChange: s.must_change_password, joinedAt: ts(s.joined_at), lastLogin: ts(s.last_login_at) });
-  const toTeacher = (t) => ({ id: t.user_id, loginId: t.login_id, name: t.name, schoolId: t.school_id, grade: t.grade, className: t.class_name, active: t.is_active, mustChange: t.must_change_password, joinedAt: ts(t.joined_at) });
+  const toStudent = (s) => ({ id: s.id, loginId: s.login_id, name: s.name, phone: s.phone, birth: s.birth, schoolId: s.school_id, grade: s.grade || 0, teacherId: s.teacher_id, active: s.is_active, mustChange: s.must_change_password, agreed: !!s.terms_agreed_at, joinedAt: ts(s.joined_at), lastLogin: ts(s.last_login_at) });
+  const toTeacher = (t) => ({ id: t.user_id, loginId: t.login_id, name: t.name, schoolId: t.school_id, grade: t.grade, className: t.class_name, active: t.is_active, mustChange: t.must_change_password, agreed: !!t.terms_agreed_at, joinedAt: ts(t.joined_at) });
   const toInvite = (i) => ({ schoolId: i.school_id, code: i.code, teacherLimit: i.teacher_limit, active: i.is_active });
   const toRecord = (r) => ({ id: r.id, studentId: r.student_id, subject: r.subject, question: r.question, image: '', imagePath: r.image_path, steps: r.steps || [], answer: r.answer, createdAt: ts(r.created_at), minutes: r.minutes, star: r.is_starred, unitId: r.unit_id, similar: [] });
   const toSimilar = (s) => ({ id: s.id, question: s.question, answer: s.answer || '', steps: s.steps || [], userAnswer: s.user_answer ?? null, correct: s.is_correct ?? null, createdAt: ts(s.created_at) });
@@ -226,6 +226,11 @@
     await run(sb.rpc('finish_first_login'));
     teacher.mustChange = false;
   }
+  /** 이용약관·개인정보 동의를 기록한다 (학생·선생님 공용) */
+  async function agree() {
+    await run(sb.rpc('agree_terms'));
+    (teacher || student(meId)).agreed = true;
+  }
   /** 학생용: 서버 함수가 바꾸고 보관한다. 바꾸면 로그인이 모두 풀리므로 새 비밀번호로 다시 로그인한다 */
   async function saveStudentPassword(next) {
     const { data: { session } } = await sb.auth.getSession();
@@ -282,7 +287,7 @@
     logout: signOut,
     me() { return meId ? student(meId) : null; },
     isTeacher() { return !!teacher; },
-    changePassword: changeStudentPassword,
+    agree, changePassword: changeStudentPassword,
     async firstPassword(next) { await saveStudentPassword(next); student(meId).mustChange = false; },
     records(studentId, subject) {
       return db.records.filter((r) => r.studentId === studentId && (!subject || subject === 'all' || r.subject === subject))
@@ -373,8 +378,8 @@
   const Teacher = {
     me() { return teacher; },
     checkCode(code) { return accounts('check_code', { code }); },
-    async signup(d) { await accounts('teacher_signup', d); await signIn(d.loginId, d.pw); await sync(true); },
-    logout: signOut, changePassword, firstPassword,
+    async signup(d) { await accounts('teacher_signup', d); await signIn(d.loginId, d.pw); await sync(true); await agree(); },
+    logout: signOut, agree, changePassword, firstPassword,
     students() { return db.classList; },
     unassigned() { return db.unassigned; },
     /** → { created: [{ name, loginId, pw }], failed: [이름], reason } */

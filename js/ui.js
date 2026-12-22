@@ -154,14 +154,17 @@
     };
   }
 
-  /** 첫 로그인 화면 (학생·선생님 공용) */
-  function firstLogin(name, change, done, logout, student) {
+  /** 약관 동의 체크 */
+  const AGREE = '<label class="agree"><input type="checkbox" id="agree"><span><a href="terms.html" target="_blank">이용약관</a>과 <a href="privacy.html" target="_blank">개인정보처리방침</a>을 확인했고 동의해요</span></label>';
+  /** 첫 로그인 화면 (학생·선생님 공용): 아직 안 한 것만 묻는다. me: { mustChange, agreed }, api: { firstPassword, agree } */
+  function firstLogin(name, me, api, done, logout, student) {
     document.getElementById('app').innerHTML = `
       <div class="auth"><form class="auth-card" id="f" novalidate>
         <h1>${name}님, 반가워요</h1>
-        <p class="sub">앞으로 사용할 비밀번호를 정해 주세요</p>
-        <div class="field"><label for="n1">새 비밀번호</label><input class="input" type="password" id="n1" placeholder="영문과 숫자를 섞어 8자 이상" autocomplete="new-password">${student ? `<span class="hint">${TEACHER_SEES}</span>` : ''}</div>
-        <div class="field"><label for="n2">한 번 더 입력</label><input class="input" type="password" id="n2" autocomplete="new-password"></div>
+        <p class="sub">${me.mustChange ? '앞으로 사용할 비밀번호를 정해 주세요' : '시작하기 전에 확인해 주세요'}</p>
+        ${me.mustChange ? `<div class="field"><label for="n1">새 비밀번호</label><input class="input" type="password" id="n1" placeholder="영문과 숫자를 섞어 8자 이상" autocomplete="new-password">${student ? `<span class="hint">${TEACHER_SEES}</span>` : ''}</div>
+        <div class="field"><label for="n2">한 번 더 입력</label><input class="input" type="password" id="n2" autocomplete="new-password"></div>` : ''}
+        ${me.agreed ? '' : AGREE}
         <div class="err" id="e"></div>
         <button class="btn btn-grad btn-block" type="submit">시작하기</button>
         <p class="foot" style="margin-top:16px"><a href="#" id="out">로그아웃</a></p>
@@ -170,10 +173,14 @@
     $('#out').onclick = (e) => { e.preventDefault(); logout(); };
     $('#f').onsubmit = (e) => {
       e.preventDefault();
-      const a = $('#n1').value, b = $('#n2').value;
-      err(checkPw(a) || (a !== b ? '두 비밀번호가 서로 달라요.' : ''));
+      const a = me.mustChange ? $('#n1').value : '';
+      err((me.mustChange && (checkPw(a) || (a !== $('#n2').value ? '두 비밀번호가 서로 달라요.' : ''))) || (!me.agreed && !$('#agree').checked ? '이용약관과 개인정보처리방침에 동의해 주세요.' : ''));
       if ($('#e').textContent) return;
-      busy($('#f button[type=submit]'), async () => { await change(a); toast('비밀번호를 저장했어요.'); done(); }, err);
+      busy($('#f button[type=submit]'), async () => {
+        if (!me.agreed) await api.agree();
+        if (me.mustChange) { await api.firstPassword(a); toast('비밀번호를 저장했어요.'); }
+        done();
+      }, err);
     };
   }
 
@@ -214,7 +221,7 @@
   const brandLogo = (city) => city && city.logo ? `<img class="city-logo" src="${Store.util.esc(city.logo)}" alt="${Store.util.esc(city.name)}">` : '<span class="logo">🤖</span>';
 
   /** 모든 화면 하단의 회사 로고와 저작권 문구 */
-  const COPYRIGHT = `<div class="copyright"><img src="img/uri.png" alt="URI" width="567" height="183"><span>© ${new Date().getFullYear()} URI Co., Ltd. All rights reserved.</span></div>`;
+  const COPYRIGHT = `<div class="copyright"><img src="img/uri.png" alt="URI" width="567" height="183"><span>© ${new Date().getFullYear()} URI Co., Ltd. All rights reserved.</span><nav><a href="terms.html" target="_blank">이용약관</a><a href="privacy.html" target="_blank"><b>개인정보처리방침</b></a></nav></div>`;
 
-  global.UI = { COPYRIGHT, readLogo, brandLogo, VERSION, $, $$, toast, modal, confirmBox, router, go, busy, readFileAsDataURL, shrinkImage, checkPw, passwordModal, firstLogin, copyText };
+  global.UI = { AGREE, COPYRIGHT, readLogo, brandLogo, VERSION, $, $$, toast, modal, confirmBox, router, go, busy, readFileAsDataURL, shrinkImage, checkPw, passwordModal, firstLogin, copyText };
 })(window);

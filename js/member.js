@@ -18,7 +18,7 @@
     const me = M.me();
     if (M.isTeacher()) { location.replace('teacher.html'); return null; }
     if (!me) { go('login'); return null; }
-    if (me.mustChange) { go('first'); return null; }
+    if (me.mustChange || !me.agreed) { go('first'); return null; }
     return me;
   }
 
@@ -582,7 +582,7 @@
   // ---------------------------------------------------------------- 라우팅
   const run = UI.router({
     login: pageLogin,
-    first: () => { const me = M.me(); if (!me || !me.mustChange) return go('main'); UI.firstLogin(esc(me.name), M.firstPassword, () => go('main'), async () => { await M.logout(); go('login'); }, true); },
+    first: () => { const me = M.me(); if (!me || !(me.mustChange || !me.agreed)) return go('main'); UI.firstLogin(esc(me.name), me, M, () => go('main'), async () => { await M.logout(); go('login'); }, true); },
     main: pageMain,
     study: pageStudy,
     'subject/:code': pageSubject,
