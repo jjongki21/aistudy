@@ -28,7 +28,6 @@
       <div class="layout">
         <aside class="side">
           <div class="logo">AI 학습인지</div>
-          <div class="menu-t">메뉴</div>
           ${MENU.map((g) => g.items ? `
             <div class="grp ${grp === g ? 'open' : ''}"><button type="button"><span class="ico">${g.ico}</span>${g.label}<span class="car">›</span></button>
               <div class="sub">${g.items.map(([k, l]) => `<a href="#/${k}" class="${route.split('/')[0] === k ? 'on' : ''}">${l}</a>`).join('')}</div></div>`
@@ -38,11 +37,11 @@
           <header class="topbar">
             <button class="btn-icon" data-act="side" aria-label="메뉴 접기">☰</button>
             <div class="grow"></div>
-            <button class="btn-icon" data-act="full" aria-label="전체화면">⛶</button>
+            <button class="btn-icon" ${document.documentElement.requestFullscreen ? '' : 'hidden'} data-act="full" aria-label="전체화면">⛶</button>
             <button class="btn-icon" data-act="theme" aria-label="다크모드">☾</button>
             <div class="user-dd"><button type="button">${esc(me.name)}님 ▾</button><div class="menu"><button data-act="reload">새로고침</button><button data-act="pw">비밀번호 변경</button><button data-act="logout">로그아웃</button></div></div>
           </header>
-          <div class="ptitle"><h2>${section}</h2><div class="crumb">Home › <b>${title}</b></div></div>
+          <div class="ptitle"><h2>${title}</h2>${section === title ? '' : `<div class="crumb">${section}</div>`}</div>
           <div class="content">${inner}</div>
           <footer class="foot">${UI.COPYRIGHT}</footer>
         </div>
@@ -97,8 +96,9 @@
     el.innerHTML = `<div class="tbl-wrap"><table><thead><tr>${cols.map((c) => `<th data-k="${c.key}" class="${c.sort ? 'sortable' : ''}">${c.label}</th>`).join('')}</tr></thead><tbody></tbody></table></div>`;
     $$('th.sortable', el).forEach((th) => th.onclick = () => {
       const k = th.dataset.k; dir = sortKey === k ? -dir : 1; sortKey = k;
-      $$('th', el).forEach((x) => x.classList.remove('asc', 'desc')); th.classList.add(dir === 1 ? 'asc' : 'desc'); draw();
+      $$('th', el).forEach((x) => x.classList.remove('asc', 'desc')); th.classList.add(dir === 1 ? 'asc' : 'desc'); $$('th', el).forEach((x) => x.removeAttribute('aria-sort')); th.setAttribute('aria-sort', dir === 1 ? 'ascending' : 'descending'); draw();
     });
+    $$('th.sortable', el).forEach((th) => { th.tabIndex = 0; th.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); th.click(); } }; });
     if (opts.search) { q = opts.search.value.trim(); opts.search.oninput = (e) => { q = e.target.value.trim(); draw(); }; }
     draw();
     let width = el.clientWidth;
@@ -141,7 +141,6 @@
   const featCols = [
     { key: 'solve', label: '문제 풀이', sort: (r) => r.solve, render: (r) => `${r.solve}건` },
     { key: 'similar', label: '유사문제 추천', sort: (r) => r.similar, render: (r) => `${r.similar}건` },
-    { key: 'step', label: '단계별 풀이', sort: (r) => r.step, render: (r) => `${r.step}건` },
     { key: 'chat', label: 'AI 채팅 답변', sort: (r) => r.chat, render: (r) => `${r.chat}건` },
     { key: 'recommend', label: '추천 학습', sort: (r) => r.recommend, render: (r) => `${r.recommend}건` },
     { key: 'homework', label: '숙제 만들기', sort: (r) => r.homework, render: (r) => `${r.homework}건` },
@@ -165,7 +164,7 @@
   function pageDashboard() {
     const d = A.dashboard();
     const burnLabel = { safe: ['안정적', 'green'], warn: ['주의', 'amber'], danger: ['재계약 필요', 'red'] };
-    shell('dashboard', '대시보드', 'DashBoard', `
+    shell('dashboard', '대시보드', '대시보드', `
       <div class="banner"><span class="ic">✦</span><h3>이번 달 학생 ${d.activeStudents}명이 총 ${d.monthCount}건의 학습을 진행했습니다.</h3><a href="#/studentstats">👤 지원은 했지만 사용하지 않는 학생 ${d.unused}명 →</a></div>
       ${d.topSubject ? `<div class="insight"><span class="ic">💡</span><div style="flex:1"><p><b>${d.topSubject.name} 과목 질문이 전체의 ${d.topSubject.pct.toFixed(1)}%</b>를 차지하고 있어요. ${d.topSubject.pct > 60 ? '특정 과목에 편중되고 있으니 콘텐츠·강사 리소스 확대 편성을 검토해보세요.' : '과목별 이용이 고르게 분포되어 있어요.'}</p><div class="bar"><i style="width:${d.topSubject.pct}%"></i></div></div><a class="btn btn-outline btn-sm" href="#/learningstats">과목별 통계 보기</a></div>` : ''}
       <div class="row c-4">
@@ -189,8 +188,8 @@
 
   // ---------------------------------------------------------------- 학교 현황
   function pageSchools() {
-    shell('schooloverview', '학교 현황', '전체 학교', `
-      <div class="card"><div class="card-h"><h3>전체 지자체 학교 현황</h3><button class="btn btn-primary btn-sm" type="button" id="sync">학교 목록 불러오기</button></div>${schoolFilterBar()}<div id="t"></div></div>`);
+    shell('schooloverview', '지자체 관리', '학교 현황', `
+      <div class="card"><div class="card-h"><h3>전체 학교</h3><button class="btn btn-primary btn-sm" type="button" id="sync">학교 목록 불러오기</button></div>${schoolFilterBar()}<div id="t"></div></div>`);
     const draw = table($('#t'), [
       { key: 'name', label: '학교명', sort: (r) => r.name },
       { key: 'level', label: '학교급', sort: (r) => r.level, render: (r) => LEVEL_EN[r.level] },
@@ -242,7 +241,7 @@
           <div class="field"><label for="rq">이름 검색</label><input class="input" id="rq" autocomplete="off" placeholder="예) 전라남도, 구미시, 수성구"></div>
           <div id="rl" class="region-list"></div>
           <div id="pick" hidden>
-            <div class="field"><label>추가할 지자체</label><b id="pn"></b></div>
+            <div class="field"><span class="label">추가할 지자체</span><b id="pn"></b> <button class="btn btn-outline btn-sm" type="button" id="unpick">다시 고르기</button></div>
             <div class="field"><label>로고 이미지 (선택)</label><input class="input" type="file" name="logo" accept="image/png,image/jpeg"></div>
             <button class="btn btn-primary btn-block">추가</button></div>
           <div class="err" id="e"></div></div></form>
@@ -258,7 +257,11 @@
       search: $('#q'), searchText: (c) => c.name + c.code,
       onDraw: (el) => {
         $$('[data-logo]', el).forEach((b) => b.onclick = () => openLogo(Store.city(b.dataset.logo), draw));
-        $$('[data-tg]', el).forEach((b) => b.onclick = () => busy(b, async () => { const s = await A.toggleCity(b.dataset.tg); toast(s === 'active' ? '활성화했어요.' : '비활성화했어요. 소속 학생은 AI 기능을 쓸 수 없어요.'); draw(); }));
+        $$('[data-tg]', el).forEach((b) => b.onclick = async () => {
+          const c = Store.city(b.dataset.tg);
+          if (c.status === 'active' && !await confirmBox('지자체 비활성화', `${esc(c.name)}의 선생님과 학생이 모두 AI를 쓸 수 없게 돼요.`, '비활성화', true)) return;
+          busy(b, async () => { const s = await A.toggleCity(c.code); toast(s === 'active' ? '활성화했어요.' : '비활성화했어요.'); draw(); });
+        });
       },
     });
     draw();
@@ -281,7 +284,7 @@
       } catch (err) { if (my === turn && $('#e')) $('#e').textContent = err.message; }
     };
     search();
-    $('#rs').onchange = search;
+    $('#rs').onchange = search; $('#unpick').onclick = search;
     let timer;
     $('#rq').oninput = () => { clearTimeout(timer); timer = setTimeout(() => { if ($('#rq')) search(); }, 250); };
     $('#f').onsubmit = async (e) => {
@@ -351,8 +354,8 @@
     $('[data-charge]', m.el).onclick = async (e) => {
       const btn = e.currentTarget;
       const amt = Number($('[data-amt]', m.el).value);
-      if (!Number.isSafeInteger(amt) || amt <= 0) return toast('충전량을 1 이상 입력하세요.', true);
-      if (!(await confirmBox('포인트 충전', `${c.name}에 ${num(amt)}p를 충전할까요?`, '충전'))) return;
+      if (!Number.isSafeInteger(amt) || amt <= 0 || amt > 1000000000) return toast('충전량은 1~10억 사이의 정수로 입력하세요.', true);
+      if (!(await confirmBox('포인트 충전', `${esc(c.name)}에 <b>${num(amt)}p</b>를 충전할까요? 충전한 뒤에는 되돌릴 수 없어요.`, '충전'))) return;
       let bal;
       if (!(await busy(btn, async () => { bal = await A.chargePoints(code, amt); }))) return;
       $('[data-bal]', m.el).innerHTML = `${num(bal)}<span>p</span>`; $('[data-amt]', m.el).value = '';
@@ -360,6 +363,8 @@
     };
     $('[data-f]', m.el).onsubmit = (e) => {
       e.preventDefault(); const f = e.target;
+      const mon = Number(f.monthly.value);
+      if (!Number.isInteger(mon) || mon < 0 || mon > 2000000000) return ($('[data-e]', m.el).textContent = '월 계약액은 0~20억 사이의 정수로 입력하세요.');
       if (f.start.value && f.end.value && f.start.value > f.end.value) return ($('[data-e]', m.el).textContent = '종료일은 시작일 이후여야 해요.');
       if (f.active.value === 'true' && (!f.start.value || !f.end.value)) return ($('[data-e]', m.el).textContent = '활성 계약은 계약 기간을 입력해야 해요.');
       busy($('.btn-block', f), async () => {
@@ -377,7 +382,7 @@
       <div class="card"><div class="card-h"><h3>지자체별 AI 기능 사용 통계 (이번 달)</h3></div><div id="t"></div></div>`);
     Charts.bar($('#ch'), rows.map((r) => ({ label: r.city.name, value: r.points })), { height: 280, color: '#4b7bec', unit: 'p' });
     table($('#t'), [
-      { key: 'city', label: '지자체', sort: (r) => r.city.name, render: (r) => esc(r.city.name) },
+      { key: 'name', label: '지자체', sort: (r) => r.city.name, render: (r) => esc(r.city.name) },
       { key: 'students', label: '학생수', sort: (r) => r.students, render: (r) => `${r.students}명` },
       { key: 'total', label: '총 사용 건수', sort: (r) => r.total, render: (r) => `${r.total}건` },
       { key: 'points', label: '총 차감 포인트', sort: (r) => r.points, render: (r) => `<b>${num(r.points)}p</b>` },
@@ -545,10 +550,10 @@
   function pagePrices() {
     const s = A.settings();
     shell('systemsettings', '시스템 설정', 'AI 포인트 단가', `
-      <form class="card" id="f"><div class="card-h"><h3>기능별 포인트 단가</h3></div><div class="card-b">
+      <form class="card" id="f" novalidate><div class="card-h"><h3>기능별 포인트 단가</h3></div><div class="card-b">
         <div class="price-grid">${Object.entries(FEAT).map(([k, v]) => `
           <div class="price-item"><span class="label">${v}</span><div class="unit"><input class="input" type="number" min="0" step="1" name="${k}" value="${s.prices[k]}"><b>p</b></div><small class="hint">1회당</small></div>`).join('')}</div>
-        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px"><button type="button" class="btn btn-outline" id="rs">기본값(20p)</button><button class="btn btn-primary">저장</button></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px"><button type="button" class="btn btn-outline" id="rs">기본값으로</button><button class="btn btn-primary">저장</button></div>
       </div></form>
       <div class="card"><div class="card-h"><h3>단가 적용 시뮬레이션 <small>이번 달 사용량 기준</small></h3></div><div id="t"></div></div>`);
     const sim = () => {
@@ -562,9 +567,9 @@
       ], rows);
     };
     $$('#f input').forEach((i) => i.oninput = sim);
-    $('#rs').onclick = () => { $$('#f input').forEach((i) => i.value = 20); sim(); };
+    $('#rs').onclick = () => { $$('#f input').forEach((i) => i.value = ['homework', 'diagnosis'].includes(i.name) ? 100 : 20); sim(); };
     $('#f').onsubmit = (e) => { e.preventDefault(); const p = {};
-      for (const i of $$('#f input')) { const v = Number(i.value); if (i.value === '' || !Number.isInteger(v) || v < 0) return toast('단가는 0 이상의 정수로 입력하세요.', true); p[i.name] = { price: v }; }
+      for (const i of $$('#f input')) { const v = Number(i.value); if (i.value === '' || !Number.isInteger(v) || v < 0 || v > 100000) return toast('단가는 0~100000 사이의 정수로 입력하세요.', true); p[i.name] = { price: v }; }
       busy($('#f .btn-primary'), async () => { await A.saveFeatures(p); toast('단가를 저장했어요. 이후 사용분부터 적용돼요.'); }); };
     sim();
   }

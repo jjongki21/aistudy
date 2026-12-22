@@ -151,7 +151,7 @@
     if (dr.dueOn < today) dr.dueOn = today;
     const m = modal(`${head(`${test ? `${test} 평가 · ` : ''}${SUBJ[v.subject]} · ${esc(v.topic)}`)}<div class="modal-b">
         <div class="field"><label for="hu">마감일</label><input class="input" type="date" id="hu" min="${today}" value="${dr.dueOn}"></div><div data-l></div></div>
-      <div class="modal-f"><button class="btn btn-outline" type="button" data-re>모두 버리기</button><button class="btn btn-primary" type="button" data-ok></button></div>`, { size: 'lg', locked: true, onClose: pageClass });
+      <div class="modal-f"><button class="btn btn-outline" type="button" data-re>모두 버리기</button><button class="btn btn-primary" type="button" data-ok></button></div>`, { size: 'lg', locked: true, keeps: true, onClose: pageClass });
     const box = $('[data-l]', m.el), okBtn = $('[data-ok]', m.el), due = $('#hu', m.el);
     const save = () => { if (m.el.isConnected || store.get()) store.set(dr); };
     const foot = () => { const n = list.filter((p) => p.ok).length; okBtn.disabled = n < list.length; okBtn.textContent = n < list.length ? `확인 ${n}/${list.length}` : '최종 확인'; };

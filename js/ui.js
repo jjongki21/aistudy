@@ -40,29 +40,89 @@
   checkVersion();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
 
-  /** 모달 열기. html: 내부 마크업(modal-h/b/f 포함). 반환: { el, close } */
+  // ---------- 팝업 ----------
+  const stack = []; // 열린 팝업. 마지막이 맨 위
+  /** 맨 위 팝업만 누르고 Tab으로 갈 수 있게 한다 */
+  function setInert() {
+    document.getElementById('app').inert = stack.length > 0;
+    stack.forEach((m, i) => { m.back.inert = i < stack.length - 1; });
+    document.body.style.overflow = stack.length ? 'hidden' : '';
+  }
+  /** 이름표가 없는 입력칸에 이름을 붙인다. 이름표를 눌러도 입력칸으로 가고, 화면을 읽어 주는 기능도 이름을 읽는다 */
+  let labelNo = 0;
+  function nameInputs(root) {
+    $$('.field', root).forEach((f) => {
+      const l = $('label:not([for])', f), c = l && !$('input,select,textarea', l) && $('input:not([hidden]),select,textarea', f);
+      if (c) { c.id = c.id || `in${++labelNo}`; l.htmlFor = c.id; }
+    });
+    $$('input,select,textarea', root).forEach((c) => { if (!c.labels.length && !c.getAttribute('aria-label')) c.setAttribute('aria-label', c.title || c.placeholder || c.name || '입력'); });
+  }
+
+  new MutationObserver(() => nameInputs(document)).observe(document.body, { childList: true, subtree: true });
+
+  /**
+   * 모달 열기. html: 내부 마크업(modal-h/b/f 포함). 반환: { el, close }
+   * opts.locked: 바깥을 눌러도 닫히지 않는다. opts.keeps: 쓰던 내용을 따로 저장하므로 닫을 때 묻지 않는다
+   */
   function modal(html, opts) {
     opts = opts || {};
-    const back = document.createElement('div');
+    const back = document.createElement('div'), openedAt = Date.now(), opener = document.activeElement;
     back.className = 'modal-back';
-    back.innerHTML = `<div class="modal ${opts.size || ''}" role="dialog" aria-modal="true">${html}</div>`;
+    back.innerHTML = `<div class="modal ${opts.size || ''}" role="dialog" aria-modal="true" tabindex="-1">${html}</div>`;
     document.body.appendChild(back);
-    document.body.style.overflow = 'hidden';
-    const api = {
-      el: back.firstElementChild,
+    const el = back.firstElementChild, h = $('h3', el);
+    if (h) el.setAttribute('aria-label', h.textContent);
+    const m = {
+      el, back,
       close() {
-        back.remove();
-        if (!document.querySelector('.modal-back')) document.body.style.overflow = '';
-        document.removeEventListener('keydown', onKey);
+        if (!stack.includes(m)) return;
+        stack.splice(stack.indexOf(m), 1);
+        back.remove(); setInert();
+        if (opener && opener.isConnected && !opener.closest('[inert]')) opener.focus({ preventScroll: true });
         if (opts.onClose) opts.onClose();
       },
+      /** ✕, 취소: 처리 중이 아니면 바로 닫는다 */
+      dismiss() {
+        if ($('[data-busy]', el)) return toast('처리하고 있어요. 잠시만 기다려 주세요.');
+        m.close();
+      },
+      /** 바깥 누르기, Esc, 뒤로 가기: 실수일 수 있으므로 쓰던 내용이 있으면 먼저 묻는다 */
+      async leave() {
+        const dirty = !opts.keeps && $$('textarea,form input', el).some((c) => !c.readOnly && !['checkbox', 'file'].includes(c.type) && c.value !== c.defaultValue);
+        if (dirty && !$('[data-busy]', el) && !await confirmBox('창 닫기', '쓰던 내용이 사라져요. 닫을까요?', '닫기')) return;
+        m.dismiss();
+      },
     };
-    function onKey(e) { if (e.key === 'Escape' && back === $$('.modal-back').pop() && !opts.locked) api.close(); }
-    document.addEventListener('keydown', onKey);
-    back.addEventListener('mousedown', (e) => { if (e.target === back && !opts.locked) api.close(); });
-    $$('[data-close]', back).forEach((b) => b.addEventListener('click', api.close));
-    return api;
+    stack.push(m); setInert();
+    el.focus({ preventScroll: true });
+    // 휴대폰의 뒤로 가기로 팝업을 닫을 수 있게 방문 기록을 한 칸 만든다
+    if (!(history.state && history.state.modal)) { history.pushState({ modal: 1 }, ''); at = history.state; }
+    // 빠르게 두 번 누르면 두 번째가 바깥을 누른 것이 되므로 잠깐 무시한다
+    back.addEventListener('mousedown', (e) => { if (e.target === back && !opts.locked && Date.now() - openedAt > 500) m.leave(); });
+    $$('[data-close]', back).forEach((b) => b.addEventListener('click', m.dismiss));
+    m.locked = opts.locked;
+    return m;
   }
+  document.addEventListener('keydown', (e) => { const m = stack[stack.length - 1]; if (e.key === 'Escape' && m && !m.locked && !e.isComposing) m.leave(); });
+  let at = history.state, href = location.href, skipping = false;
+  window.addEventListener('hashchange', () => { // 주소가 바뀔 때 popstate를 보내지 않는 브라우저도 있다
+    if (location.href === href) return;
+    at = history.state; href = location.href;
+    while (stack.length) stack[stack.length - 1].close();
+  });
+  window.addEventListener('popstate', () => {
+    const was = at, moved = location.href !== href;
+    at = history.state; href = location.href;
+    if (stack.length && moved) { while (stack.length) stack[stack.length - 1].close(); return; } // 다른 화면으로 갔다
+    if (stack.length) {
+      stack[stack.length - 1].leave();
+      if (stack.length && !(history.state && history.state.modal)) { history.pushState({ modal: 1 }, ''); at = history.state; } // 아직 열린 팝업이 있다
+      return;
+    }
+    // 이미 닫힌 팝업이 남긴 칸은 건너뛴다. 다른 화면에서 돌아온 것이면 한 칸, 그 화면에 있었으면 앞 화면까지
+    if (skipping) { skipping = false; return; }
+    if (at && at.modal && moved) { skipping = true; history.back(); } else if (was && was.modal && !moved) history.back();
+  });
 
   function confirmBox(title, msg, okLabel, danger) {
     return new Promise((resolve) => {
@@ -78,7 +138,9 @@
   /** 해시 라우터: routes = { 'path': fn(params) }, 패턴 'subject/:code' 지원 */
   function router(routes, fallback, before) {
     let seq = 0;
-    async function run() {
+    /** keep === true: 같은 화면을 다시 그린다. 보던 자리를 그대로 둔다 */
+    async function run(keep) {
+      keep = keep === true;
       const my = ++seq;
       const app = document.getElementById('app');
       if (!app.innerHTML) app.innerHTML = '<div class="loading" style="padding-top:30vh"><div class="spinner"></div><p>불러오는 중...</p></div>';
@@ -95,13 +157,14 @@
         const pp = pattern.split('/'), ap = path.split('/');
         if (pp.length !== ap.length) continue;
         const params = {};
-        if (pp.every((seg, i) => seg.startsWith(':') ? (params[seg.slice(1)] = decodeURIComponent(ap[i]), true) : seg === ap[i])) {
-          routes[pattern](params); document.getElementById('app').scrollTop = 0; return;
+        if (pp.every((seg, i) => seg.startsWith(':') ? (params[seg.slice(1)] = ap[i], true) : seg === ap[i])) {
+          const y = app.scrollTop;
+          routes[pattern](params, keep); app.scrollTop = keep ? y : 0; return;
         }
       }
       fallback();
     }
-    window.addEventListener('hashchange', run);
+    window.addEventListener('hashchange', () => run());
     return run;
   }
 
@@ -110,8 +173,8 @@
   /** 저장 버튼 공통 처리: 중복 클릭 방지 + 실패 메시지 표시. 성공하면 true */
   async function busy(btn, fn, onErr) {
     if (btn.disabled) return false;
-    btn.disabled = true;
-    try { await fn(); return true; } catch (e) { (onErr || ((m) => toast(m, true)))(e.message); return false; } finally { btn.disabled = false; }
+    btn.disabled = true; btn.dataset.busy = 1;
+    try { await fn(); return true; } catch (e) { (onErr || ((m) => toast(m, true)))(e.message); return false; } finally { btn.disabled = false; delete btn.dataset.busy; }
   }
 
   function checkPw(pw) {
@@ -211,7 +274,7 @@
   }
   /** 이미지 축소(로컬 저장 용량 절약) */
   function shrinkImage(dataUrl, max) {
-    return new Promise((res) => {
+    return new Promise((res, rej) => {
       const img = new Image();
       img.onload = () => {
         const k = Math.min(1, (max || 900) / Math.max(img.width, img.height));
@@ -219,7 +282,7 @@
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
         res(c.toDataURL('image/jpeg', 0.8));
       };
-      img.onerror = () => res(dataUrl);
+      img.onerror = () => rej(new Error('사진을 읽지 못했어요. 다른 사진을 골라 주세요.'));
       img.src = dataUrl;
     });
   }

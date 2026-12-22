@@ -23,7 +23,6 @@ html.dark table th{background:#262a2f}
 .layout{display:flex;min-height:100%}
 .side{width:250px;flex:none;background:var(--side);color:var(--side-text);position:fixed;inset:0 auto 0 0;overflow-y:auto;z-index:40;transition:width .2s}
 .side .logo{height:60px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:16px;letter-spacing:-.2px}
-.side .menu-t{font-size:11px;text-transform:uppercase;letter-spacing:.05em;padding:14px 22px 8px;opacity:.6}
 .side a,.side .grp>button{display:flex;align-items:center;gap:10px;padding:10px 22px;font-size:13.5px;font-weight:500;color:var(--side-text);background:none;border:none;width:100%;text-align:left}
 .side a:hover,.side .grp>button:hover{color:#fff}
 .side a.on,.side .grp.open>button{color:var(--side-active)}
@@ -87,7 +86,8 @@ body.collapsed .main{margin-left:0}
 .alert-row{display:flex;align-items:center;gap:10px;padding:12px 16px;border-left:3px solid #0ab39c;border-bottom:1px solid var(--line-2)}
 .alert-row.warn{border-left-color:#f7b84b}.alert-row.danger{border-left-color:#f06548}
 .alert-row b{min-width:70px}
-.alert-row span{flex:1;color:var(--text-2);font-size:12.5px}
+.alert-row .badge{flex:none}
+.alert-row span:not(.badge){flex:1;color:var(--text-2);font-size:12.5px}
 
 /* 표 */
 .tbl-wrap{overflow-x:auto}
@@ -105,7 +105,7 @@ td .btn+.btn{margin-left:4px}
 .filters .field{margin:0;min-width:130px}
 .filters .select{padding:8px 10px}
 .pill-tabs{display:flex;gap:4px}
-.pill-tabs button{border:1px solid var(--line);background:var(--card);padding:4px 10px;border-radius:4px;font-size:12px}
+.pill-tabs button{border:1px solid var(--line);background:var(--card);padding:7px 12px;border-radius:4px;font-size:12px}
 .pill-tabs button.on{background:var(--primary);border-color:var(--primary);color:#fff}
 .btn{border-radius:6px}
 .input,.select,.textarea{border-radius:6px;background:var(--input-bg)}
@@ -123,7 +123,7 @@ html.dark .notice{background:#3a3020;border-color:#5a4a20;color:#f5d38a}
 @media (max-width:760px){
   .side{display:none;inset:54px auto auto 8px;width:190px;max-height:calc(100dvh - 66px);border-radius:12px;padding:6px 0;box-shadow:0 12px 30px rgba(0,0,0,.35)}
   body.side-open .side{display:block}
-  .side .logo,.side .menu-t{display:none}
+  .side .logo{display:none}
   .side a,.side .grp>button{padding:9px 14px}
   .side .sub a{padding:7px 14px 7px 42px}.side .sub a::before{left:26px}
   .topbar{height:50px;padding:0 10px}.ptitle{height:44px;margin-bottom:14px}
@@ -149,7 +149,7 @@ html.dark .notice{background:#3a3020;border-color:#5a4a20;color:#f5d38a}
 .tbl-wrap.stack td::before{content:attr(data-l);display:block;margin-bottom:2px;font-size:11.5px;color:var(--text-2)}
 .tbl-wrap.stack td.t-name{order:-1;grid-column:1/-1;font-weight:600;font-size:15px}
 .tbl-wrap.stack td.t-name::before,.tbl-wrap.stack td.empty::before,.tbl-wrap.stack td[data-l=""]::before{display:none}
-.tbl-wrap.stack td.empty,.tbl-wrap.stack td[data-l=""]{grid-column:1/-1}
+.tbl-wrap.stack td.empty,.tbl-wrap.stack td.wrap,.tbl-wrap.stack td[data-l=""]{grid-column:1/-1}
 .tbl-wrap.stack td.empty{padding:24px 0;text-align:center}
 .t-grp td,.tbl-wrap.stack .t-grp td{padding:0;white-space:normal}
 .t-grp td::before{display:none!important}

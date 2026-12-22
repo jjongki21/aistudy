@@ -15,7 +15,6 @@
   const FEATURES = {
     solve: '문제 풀이',
     similar: '유사문제 추천',
-    step: '단계별 풀이',
     chat: 'AI 채팅 답변',
     recommend: '추천 학습',
     homework: '숙제 만들기',
@@ -67,6 +66,7 @@
     const { data, error } = await query;
     if (!error) return data;
     console.error(error);
+    if (/fetch|network|load failed/i.test(error.message || '')) throw new Error(OFFLINE);
     throw new Error((messages && messages[error.code]) || DB_ERRORS[error.message] || '서버 요청에 실패했어요. 잠시 후 다시 시도해 주세요.');
   }
   /** 수정 쿼리: 권한 때문에 0건 처리된 경우도 실패로 본다 */
@@ -84,12 +84,13 @@
       if (rows.length < 1000) return out;
     }
   }
+  const OFFLINE = '서버에 연결하지 못했어요. 인터넷을 확인하고 다시 시도해 주세요.';
   async function callFn(name, body) {
-    const { data, error } = await sb.functions.invoke(name, { body });
+    const { data, error } = await sb.functions.invoke(name, { body }).catch((e) => ({ error: e }));
     if (!error) return data;
     let msg = '';
     try { msg = (await error.context.json()).error; } catch (e) { /* 네트워크 오류 등 */ }
-    throw new Error(msg || '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    throw new Error(msg || OFFLINE);
   }
   const ai = async (action, params) => (await callFn('ai', Object.assign({ action }, params))).data;
   const accounts = async (action, params) => (await callFn('accounts', Object.assign({ action }, params))).data;
@@ -316,9 +317,8 @@
     monthStats(studentId, from, to) {
       from = from || startOfMonth(); to = to || Date.now() + DAY;
       const recs = db.records.filter((r) => r.studentId === studentId && r.createdAt >= from && r.createdAt < to);
-      const sims = usageOf((u) => u.studentId === studentId && u.feature === 'similar' && u.at >= from && u.at < to);
       const graded = db.records.filter((r) => r.studentId === studentId).flatMap((r) => r.similar).filter((s) => s.correct != null && s.createdAt >= from && s.createdAt < to);
-      return { solved: recs.length, similar: sims.length, rate: graded.length ? Math.round(graded.filter((s) => s.correct).length / graded.length * 100) : null, records: recs };
+      return { solved: recs.length, similar: graded.length, rate: graded.length ? Math.round(graded.filter((s) => s.correct).length / graded.length * 100) : null, records: recs };
     },
     async solve(studentId, payload) {
       let imagePath = null;
@@ -406,7 +406,7 @@
     },
     folders(studentId) { return Array.from(new Set(['기본 폴더'].concat(db.folders, Member.wrongNotes(studentId).map((w) => w.folder)))); },
     async addFolder(studentId, name) {
-      if (Member.folders(studentId).includes(name)) return;
+      if (name === '전체' || Member.folders(studentId).includes(name)) throw new Error('이미 있는 폴더 이름이에요.');
       await run(sb.from('note_folders').insert({ student_id: studentId, name }), { 23505: '이미 있는 폴더예요.' });
       db.folders.push(name);
     },
@@ -416,6 +416,8 @@
       const recs = db.records.filter((r) => r.studentId === studentId);
       const done = days.map((t) => recs.some((r) => r.createdAt >= t && r.createdAt < t + DAY));
       let streak = 0; let t = new Date(); t.setHours(0, 0, 0, 0); t = t.getTime();
+      const on = (d) => recs.some((r) => r.createdAt >= d && r.createdAt < d + DAY);
+      if (!on(t)) t -= DAY; // 오늘 아직 안 풀었어도 어제까지 이어 온 날은 센다
       while (recs.some((r) => r.createdAt >= t && r.createdAt < t + DAY)) { streak++; t -= DAY; }
       return { days, done, streak };
     },
