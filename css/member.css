@@ -177,7 +177,8 @@
 .rcard{background:#fff;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px;text-align:left;border:1px solid var(--line-2);transition:transform .15s,box-shadow .15s;position:relative}
 .rcard:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(15,23,42,.08)}
 .rcard .thumb{height:110px;border-radius:10px;background:#f1f5f9 center/cover no-repeat}
-.rcard .meta{display:flex;justify-content:space-between;font-size:11px;color:var(--text-3);padding-right:30px}
+.rcard .meta{display:flex;justify-content:space-between;flex-wrap:wrap;gap:0 8px;font-size:11px;color:var(--text-3);padding-right:30px}
+.rcard .meta span{white-space:nowrap}
 .rcard .thumb+.meta{padding-right:0}
 .rcard p{font-size:13px;font-weight:600;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .rcard .star{position:absolute;top:10px;right:10px;border:none;background:rgba(255,255,255,.9);border-radius:50%;width:26px;height:26px;color:#cbd5e1;font-size:14px}
