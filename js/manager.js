@@ -15,7 +15,7 @@
     { key: 'dashboard', label: '대시보드', ico: '◉' },
     { key: 'city', label: '지자체 관리', ico: '▦', items: [['schooloverview', '학교 현황'], ['cityadmin', '지자체 추가·상태'], ['citycontract', '포인트·계약']] },
     { key: 'accounts', label: '계정 발급', ico: '✎', items: [['invites', '학교 초대 코드'], ['teachers', '선생님'], ['limits', '이용 한도']] },
-    { key: 'stats', label: '통계', ico: '▥', items: [['citystats', '지자체별 통계'], ['schoolstats', '학교별 통계'], ['studentstats', '학생별 통계'], ['learningstats', '학습 통계']] },
+    { key: 'stats', label: '통계', ico: '▥', items: [['citystats', '지자체별 통계'], ['schoolstats', '학교별 통계'], ['studentstats', '학생별 통계'], ['learningstats', '학습 통계'], ['cityreport', '실적 보고서']] },
     { key: 'system', label: '시스템 설정', ico: '⚙', items: [['systemsettings', 'AI 포인트 단가'], ['aimodelsetting', 'AI 모델 관리']] },
   ];
   const LEVEL_EN = { elementary: '초등학교', middle: '중학교', high: '고등학교' };
@@ -469,6 +469,46 @@
     $('#lg').innerHTML = items.length ? Charts.legend(items, { suffix: '건' }) : '';
   }
 
+  // ---------------------------------------------------------------- 실적 보고서
+  const cityTitle = (c) => c.sido ? `${c.sido.replace(/\(.*\)/, '')} ${c.sigungu === '전체' ? '' : c.sigungu}`.trim() : c.name;
+  function pageCityReport() {
+    const cities = A.cities(), today = new Date(), y = today.getFullYear(), mo = today.getMonth(), D = (...a) => fmtDate(new Date(...a));
+    const now = fmtDate(today), RANGES = { year: ['올해', D(y, 0, 1), now], month: ['이번 달', D(y, mo, 1), now], last: ['지난달', D(y, mo - 1, 1), D(y, mo, 0)] };
+    shell('cityreport', '통계', '실적 보고서', `
+      <form class="card" id="f" novalidate style="max-width:560px"><div class="card-h"><h3>실적 보고서</h3></div><div class="card-b">
+        <div class="field"><label for="c">지자체</label><select class="select" id="c">${cities.map((c) => `<option value="${esc(c.code)}">${esc(cityTitle(c))}</option>`).join('')}</select></div>
+        <div class="field"><label>기간</label><div class="pill-tabs" id="r" style="margin-bottom:8px">${Object.entries(RANGES).map(([k, v]) => `<button type="button" data-r="${k}">${v[0]}</button>`).join('')}</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><input class="input" type="date" id="from" aria-label="시작일" style="min-width:0"><input class="input" type="date" id="to" aria-label="종료일" style="min-width:0"></div></div>
+        <div class="field"><label for="n">우리 회사 이름</label><input class="input" id="n" maxlength="40" placeholder="보고서에 표시돼요 (선택)" value="${esc(localStorage.getItem('aistudy_company') || '')}"></div>
+        <div id="sum" style="margin:4px 0 14px;font-weight:600" aria-live="polite"></div>
+        <div class="err" id="e"></div><button class="btn btn-primary btn-block" type="submit">PDF 저장</button></div></form>`);
+    let data = null, seq = 0;
+    const read = async () => {
+      const my = ++seq, from = $('#from').value, to = $('#to').value;
+      data = null; $('#sum').textContent = ''; $('#e').textContent = '';
+      $$('#r button').forEach((b) => { const v = RANGES[b.dataset.r]; b.classList.toggle('on', v[1] === from && v[2] === to); });
+      if (!cities.length) return ($('#e').textContent = '먼저 지자체를 추가하세요.');
+      if (!from || !to || from > to) return ($('#e').textContent = '기간을 확인해 주세요.');
+      try {
+        const o = { from, to, city: cityTitle(Store.city($('#c').value)), data: await A.cityReport($('#c').value, from, to) };
+        if (my !== seq || !$('#sum')) return;
+        data = o; $('#sum').textContent = o.data.total ? `이용 학생 ${num(o.data.active)}명 · ${num(o.data.total)}건 · ${num(o.data.points)}p` : '이 기간에는 이용 내역이 없어요.';
+      } catch (e) { if (my === seq && $('#e')) $('#e').textContent = e.message; }
+    };
+    const pick = (k) => { $('#from').value = RANGES[k][1]; $('#to').value = RANGES[k][2]; return read(); };
+    $$('#r button').forEach((b) => b.onclick = () => pick(b.dataset.r));
+    ['c', 'from', 'to'].forEach((id) => { $('#' + id).onchange = read; });
+    $('#f').onsubmit = (e) => {
+      e.preventDefault();
+      busy($('#f .btn-primary'), async () => {
+        await read(); if (!data) return;
+        const company = $('#n').value.trim(); localStorage.setItem('aistudy_company', company);
+        await Report.save(Object.assign({ company }, data)); toast('PDF를 저장했어요.');
+      }, (msg) => { $('#e').textContent = msg; });
+    };
+    pick('year');
+  }
+
   // ---------------------------------------------------------------- AI 포인트 단가
   function pagePrices() {
     const s = A.settings();
@@ -628,6 +668,7 @@
     studentstats: guard(pageStudentStats),
     'studentstats/:id': guard(pageStudentDetail),
     learningstats: guard(pageLearningStats),
+    cityreport: guard(pageCityReport),
     systemsettings: guard(pagePrices),
     aimodelsetting: guard(pageModels),
     invites: guard(pageInvites),

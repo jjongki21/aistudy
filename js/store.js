@@ -455,6 +455,8 @@
       const row = await runOne(sb.from('schools').update({ monthly_limit: limit || null }).eq('id', id));
       Object.assign(school(id), toSchool(row));
     },
+    /** 실적 보고서 숫자. from, to: 'YYYY-MM-DD' (끝날 포함) */
+    cityReport(code, from, to) { return run(sb.rpc('manager_city_report', { p_city: code, p_from: from, p_to: to })); },
     /** 전국 지자체 → [{ sido, sigungu('전체'면 시·도 전체, 세종은 ''), schools, state, title, search }] */
     async regions() {
       // 검색어에 '전남광주통합특별시'는 넣지 않는다. '광주'를 찾을 때 전남까지 나오기 때문
