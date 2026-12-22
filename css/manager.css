@@ -1,10 +1,10 @@
 :root{
   --primary:#405189;--primary-d:#334175;--primary-soft:#e2e6f3;--primary-ring:rgba(64,81,137,.15);
-  --bg:#f3f3f9;--card:#fff;--text:#212529;--text-2:#6c757d;--text-3:#98a2b3;--line:#e2e5ec;--line-2:#eff1f5;--input-bg:#fff;
+  --bg:#f3f3f9;--card:#fff;--text:#212529;--text-2:#565e66;--text-3:#667085;--line:#e2e5ec;--line-2:#eff1f5;--input-bg:#fff;
   --side:#405189;--side-text:rgba(255,255,255,.62);--side-active:#fff;
 }
 html.dark{
-  --bg:#1a1d21;--card:#212529;--text:#ced4da;--text-2:#9aa1a9;--text-3:#7a828a;--line:#32383e;--line-2:#2a2f34;--input-bg:#262a2f;--primary-soft:#2b3350;--side:#212529;
+  --bg:#1a1d21;--card:#212529;--text:#ced4da;--text-2:#b4bbc2;--text-3:#98a1aa;--line:#32383e;--line-2:#2a2f34;--input-bg:#262a2f;--primary-soft:#2b3350;--side:#212529;
 }
 html.dark .btn{background:var(--card)}
 html.dark .btn-primary{background:var(--primary)}

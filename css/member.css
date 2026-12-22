@@ -1,6 +1,6 @@
 :root{
   --primary:#2f63f0;--primary-d:#1c3fc4;--primary-soft:#e8efff;--primary-ring:rgba(47,99,240,.15);
-  --bg:#eef2fb;--card:#fff;--text:#0f172a;--text-2:#475569;--text-3:#94a3b8;--line:#dbe3f0;--line-2:#eef1f6;--input-bg:#f7f9fd;
+  --bg:#eef2fb;--card:#fff;--text:#0f172a;--text-2:#475569;--text-3:#5b6b82;--line:#dbe3f0;--line-2:#eef1f6;--input-bg:#f7f9fd;
   --math:#3b6cf6;--eng:#f59e0b;--sci:#10b981;--etc:#94a3b8;
 }
 
