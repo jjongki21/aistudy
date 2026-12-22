@@ -457,7 +457,6 @@
     const code = p.code;
     if (!['all', 'math', 'english', 'science'].includes(code)) return go('subject/all');
     let shown = 12;
-    let unitFilter = null;
     const allRecs = M.records(me.id, code);
 
     if (code === 'all') {
@@ -467,30 +466,12 @@
           <a class="chip" href="#/subject/math">수학 학습방</a><a class="chip" href="#/subject/english">영어 학습방</a><a class="chip" href="#/subject/science">과학 학습방</a></div>
         <div class="rgrid" data-grid></div><div style="text-align:center;margin-top:18px" data-morebox></div>`);
     } else {
-      const units = M.unitsFor(me, code);
       shell('subject', `
         <div class="page-h"><div class="grow"><h1>${SUBJ[code]} 학습방</h1></div><a class="btn btn-outline btn-sm" href="#/main">← 대시보드로</a></div>
-        <div class="grid${units.length ? ' g-units' : ''}">
-          <div class="card" style="padding:12px" ${units.length ? '' : 'hidden'}><div class="side-units" data-units>
-            <button class="on" data-u="">전체 보기</button>
-            ${units.length ? units.map((u) => `<button data-u="${u.id}">${esc(u.name)}<small>${u.grade}학년 ${u.semester ? u.semester + '학기' : ''}</small></button>`).join('') : ''}
-          </div></div>
-          <div><p class="label" style="margin-bottom:10px" data-ulabel ${units.length ? '' : 'hidden'}>전체 보기</p><div class="rgrid r-3" data-grid></div><div style="text-align:center;margin-top:18px" data-morebox></div></div>
-        </div>`);
-      $$('[data-u]').forEach((b) => b.onclick = () => {
-        $$('[data-u]').forEach((x) => x.classList.toggle('on', x === b));
-        unitFilter = b.dataset.u ? Store.load().units.find((u) => u.id === Number(b.dataset.u)) : null;
-        $('[data-ulabel]').textContent = unitFilter ? unitFilter.name : '전체 보기';
-        shown = 12; draw();
-      });
-    }
-    function filtered() {
-      if (!unitFilter) return allRecs;
-      const keys = unitFilter.concepts.split(',').map((s) => s.trim()).filter((s) => s.length >= 2).concat(unitFilter.name.replace(/^\d+\.\s*/, ''));
-      return allRecs.filter((r) => keys.some((k) => r.question.includes(k.slice(0, Math.min(4, k.length)))));
+        <div class="rgrid" data-grid></div><div style="text-align:center;margin-top:18px" data-morebox></div>`);
     }
     function draw() {
-      const list = filtered();
+      const list = allRecs;
       const grid = $('[data-grid]');
       grid.innerHTML = list.slice(0, shown).map((r) => `
         <div class="rcard" data-rec="${r.id}" role="button" tabindex="0">

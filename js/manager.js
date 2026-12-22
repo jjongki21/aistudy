@@ -16,7 +16,6 @@
     { key: 'city', label: '지자체 관리', ico: '▦', items: [['schooloverview', '학교 현황'], ['cityadmin', '지자체 추가·상태'], ['citycontract', '포인트·계약']] },
     { key: 'accounts', label: '계정 발급', ico: '✎', items: [['invites', '학교 초대 코드'], ['teachers', '선생님'], ['limits', '이용 한도']] },
     { key: 'stats', label: '통계', ico: '▥', items: [['citystats', '지자체별 통계'], ['schoolstats', '학교별 통계'], ['studentstats', '학생별 통계'], ['learningstats', '학습 통계']] },
-    { key: 'curriculum', label: '교육과정 관리', ico: '▤', items: [['curriculumunit', '단원 관리']] },
     { key: 'system', label: '시스템 설정', ico: '⚙', items: [['systemsettings', 'AI 포인트 단가'], ['aimodelsetting', 'AI 모델 관리']] },
   ];
   const LEVEL_EN = { elementary: '초등학교', middle: '중학교', high: '고등학교' };
@@ -465,75 +464,9 @@
     shell('learningstats', '통계', '학습 통계', `
       <div class="row c-2">
         <div class="card"><div class="card-h"><h3>학생들의 과목질문 <small>(자동 집계 · 이번 달)</small></h3></div><div class="card-b"><div id="dn"></div><div id="lg"></div></div></div>
-        <div class="card"><div class="card-h"><h3>과목 내 세부 분류</h3><div class="pill-tabs" id="tabs">${['math', 'english', 'science', 'etc'].map((k, i) => `<button data-k="${k}" class="${i === 0 ? 'on' : ''}">${SUBJ[k]}</button>`).join('')}</div></div><div class="card-b"><div id="dd"></div><div id="dl"></div></div></div>
       </div>`);
     Charts.donut($('#dn'), items);
     $('#lg').innerHTML = items.length ? Charts.legend(items, { suffix: '건' }) : '';
-    const detail = (k) => {
-      const res = A.subjectDetail(k);
-      const list = Object.entries(res).sort((a, b) => b[1] - a[1]).map(([label, value], i) => ({ label, value, color: Charts.PALETTE[i % 7] }));
-      Charts.donut($('#dd'), list); $('#dl').innerHTML = list.length ? Charts.legend(list, { suffix: '건' }) : '';
-    };
-    $$('#tabs button').forEach((b) => b.onclick = () => { $$('#tabs button').forEach((x) => x.classList.toggle('on', x === b)); detail(b.dataset.k); });
-    detail('math');
-  }
-
-  // ---------------------------------------------------------------- 단원 관리
-  const filter = { level: 'elementary', subject: 'math', grade: '', semester: '' };
-  function pageUnits() {
-    const maxG = () => filter.level === 'elementary' ? 6 : 3;
-    shell('curriculumunit', '교육과정 관리', '단원 관리', `
-      <div class="card"><div class="card-b filters" id="flt">
-        <div class="field"><label>학교급</label><select class="select" name="level">${Object.entries(Store.LEVELS).map(([k, v]) => `<option value="${k}" ${filter.level === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
-        <div class="field"><label>과목</label><select class="select" name="subject">${Object.entries(SUBJ).map(([k, v]) => `<option value="${k}" ${filter.subject === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
-        <div class="field"><label>학년</label><select class="select" name="grade"><option value="">전체</option>${Array.from({ length: maxG() }, (_, i) => `<option value="${i + 1}" ${Number(filter.grade) === i + 1 ? 'selected' : ''}>${i + 1}학년</option>`).join('')}</select></div>
-        <div class="field"><label>학기</label><select class="select" name="semester"><option value="">전체</option><option value="1" ${filter.semester === '1' ? 'selected' : ''}>1학기</option><option value="2" ${filter.semester === '2' ? 'selected' : ''}>2학기</option></select></div>
-        <button class="btn btn-primary" id="go">조회</button>
-        <div style="flex:1"></div>
-        <button class="btn btn-outline" id="add">＋ 새 단원 추가</button>
-      </div></div>
-      <div class="card"><div class="card-h"><h3>${Store.LEVELS[filter.level]} · ${SUBJ[filter.subject]} 단원 목록 (<span id="cnt">0</span>개)</h3></div><div id="t"></div></div>`);
-    $('#go').onclick = () => { $$('#flt select').forEach((s) => filter[s.name] = s.value); if (Number(filter.grade) > maxG()) filter.grade = ''; pageUnits(); };
-    $('#flt select[name=level]').onchange = (e) => { filter.level = e.target.value; filter.grade = ''; pageUnits(); };
-    $('#add').onclick = () => openUnit(null);
-    const rows = A.units(filter);
-    $('#cnt').textContent = rows.length;
-    table($('#t'), [
-      { key: 'grade', label: '학년', render: (u) => u.grade ? `${u.grade}학년` : '-' },
-      { key: 'semester', label: '학기', render: (u) => u.semester ? `${u.semester}학기` : '-' },
-      { key: 'order', label: '순서' },
-      { key: 'name', label: '단원명' },
-      { key: 'concepts', label: '핵심 개념', cls: 'wrap' },
-      { key: 'act', label: '', render: (u) => `<button class="btn btn-outline btn-sm" data-ed="${u.id}">수정</button><button class="btn btn-danger btn-sm" data-del="${u.id}">삭제</button>` },
-    ], rows, {
-      empty: '등록된 단원이 없어요.',
-      onDraw: (el) => {
-        $$('[data-ed]', el).forEach((b) => b.onclick = () => openUnit(A.unit(b.dataset.ed)));
-        $$('[data-del]', el).forEach((b) => b.onclick = async () => { if (await confirmBox('단원 삭제', '이 단원을 삭제할까요? 되돌릴 수 없어요.', '삭제', true)) busy(b, async () => { await A.deleteUnit(b.dataset.del); toast('삭제했어요.'); pageUnits(); }); });
-      },
-    });
-  }
-  function openUnit(u) {
-    const maxG = filter.level === 'elementary' ? 6 : 3;
-    const m = modal(`<div class="modal-h"><h3>${u ? '단원 수정' : '새 단원 추가'} <small style="color:var(--text-2);font-weight:400">${Store.LEVELS[filter.level]} · ${SUBJ[filter.subject]}</small></h3><button class="btn-icon" data-close>✕</button></div>
-      <form class="modal-b" data-f novalidate>
-        <div class="row c-2" style="gap:12px">
-          <div class="field"><label>학년</label><select class="select" name="grade"><option value="0">학년 구분 없음</option>${Array.from({ length: maxG }, (_, i) => `<option value="${i + 1}" ${u && u.grade === i + 1 ? 'selected' : (!u && Number(filter.grade) === i + 1 ? 'selected' : '')}>${i + 1}학년</option>`).join('')}</select></div>
-          <div class="field"><label>학기</label><select class="select" name="semester"><option value="0">학기 구분 없음</option><option value="1" ${u && u.semester === 1 ? 'selected' : ''}>1학기</option><option value="2" ${u && u.semester === 2 ? 'selected' : ''}>2학기</option></select></div>
-        </div>
-        <div class="field"><label>단원명</label><input class="input" name="name" value="${esc(u ? u.name : '')}"></div>
-        <div class="field"><label>단원 순서</label><input class="input" type="number" min="0" name="order" value="${u ? u.order : ''}"></div>
-        <div class="field"><label>핵심 개념 (쉼표로 구분)</label><textarea class="textarea" name="concepts">${esc(u ? u.concepts : '')}</textarea></div>
-        <div class="err" data-e></div>
-        <button class="btn btn-primary btn-block">저장</button>
-      </form>`, { size: 'lg' });
-    $('[data-f]', m.el).onsubmit = (e) => {
-      e.preventDefault(); const f = e.target;
-      busy($('.btn-block', f), async () => {
-        await A.saveUnit({ id: u && u.id, level: filter.level, subject: filter.subject, grade: f.grade.value, semester: f.semester.value, order: f.order.value, name: f.elements.name.value, concepts: f.concepts.value });
-        m.close(); toast('저장했어요.'); pageUnits();
-      }, (msg) => { $('[data-e]', m.el).textContent = msg; });
-    };
   }
 
   // ---------------------------------------------------------------- AI 포인트 단가
@@ -695,7 +628,6 @@
     studentstats: guard(pageStudentStats),
     'studentstats/:id': guard(pageStudentDetail),
     learningstats: guard(pageLearningStats),
-    curriculumunit: guard(pageUnits),
     systemsettings: guard(pagePrices),
     aimodelsetting: guard(pageModels),
     invites: guard(pageInvites),

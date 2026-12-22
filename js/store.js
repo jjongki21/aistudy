@@ -106,11 +106,10 @@
   const toRecord = (r) => ({ id: r.id, studentId: r.student_id, subject: r.subject, question: r.question, image: '', imagePath: r.image_path, steps: r.steps || [], answer: r.answer, createdAt: ts(r.created_at), minutes: r.minutes, star: r.is_starred, unitId: r.unit_id, similar: [] });
   const toSimilar = (s) => ({ id: s.id, question: s.question, answer: s.answer || '', steps: s.steps || [], userAnswer: s.user_answer ?? null, correct: s.is_correct ?? null, createdAt: ts(s.created_at) });
   const toUsage = (u) => ({ id: u.id, studentId: u.student_id, cityCode: u.city_code, feature: u.feature, points: u.points, at: ts(u.created_at), recordId: u.record_id });
-  const toUnit = (u) => ({ id: u.id, level: u.level, subject: u.subject, grade: u.grade, semester: u.semester, order: u.sort_order, name: u.name, concepts: u.concepts });
   const toNote = (w) => ({ id: w.id, studentId: w.student_id, recordId: w.record_id, folder: w.folder, createdAt: ts(w.created_at) });
 
   // ---------- 메모리 ----------
-  const empty = () => ({ cities: [], schools: [], students: [], units: [], records: [], usage: [], wrongnotes: [], folders: [], settings: { prices: {}, models: {} }, chargeLog: [], everUsed: {}, teachers: [], invites: [], limits: {}, classList: [], unassigned: [] });
+  const empty = () => ({ cities: [], schools: [], students: [], records: [], usage: [], wrongnotes: [], folders: [], settings: { prices: {}, models: {} }, chargeLog: [], everUsed: {}, teachers: [], invites: [], limits: {}, classList: [], unassigned: [] });
   let db = empty();
   let meId = null, manager = null, teacher = null;
   let loadedAt = 0, loading = null;
@@ -137,9 +136,8 @@
     if (session && ROLE === 'member') {
       const uid = session.user.id;
       const since = new Date(startOfMonth(startOfMonth() - DAY)).toISOString();
-      const [me, units, records, similar, usage, notes, folders] = await Promise.all([
+      const [me, records, similar, usage, notes, folders] = await Promise.all([
         run(sb.from('students').select('*').eq('id', uid).maybeSingle()),
-        all(() => sb.from('units').select('*').order('id')),
         all(() => sb.from('records').select('*').eq('student_id', uid).order('created_at', { ascending: false }).order('id')),
         all(() => sb.rpc('my_similar_problems')),
         all(() => sb.from('usage_logs').select('*').eq('student_id', uid).is('refunded_at', null).gte('created_at', since).order('id')),
@@ -148,7 +146,7 @@
       ]);
       if (me && me.is_active) {
         nextMe = uid;
-        next.students = [toStudent(me)]; next.units = units.map(toUnit); next.records = records.map(toRecord);
+        next.students = [toStudent(me)]; next.records = records.map(toRecord);
         next.usage = usage.map(toUsage); next.wrongnotes = notes.map(toNote); next.folders = folders.map((f) => f.name);
         const byId = new Map(next.records.map((r) => [r.id, r]));
         similar.forEach((s) => { const r = byId.get(s.record_id); if (r) r.similar.push(toSimilar(s)); });
@@ -169,13 +167,12 @@
       const m = await run(sb.from('managers').select('*').eq('user_id', session.user.id).maybeSingle());
       if (m) {
         const since = new Date(startOfMonth(startOfMonth() - DAY)).toISOString();
-        const [cities, schools, accounts, charges, students, units, records, usage, settings, ever, teachers, invites, limits] = await Promise.all([
+        const [cities, schools, accounts, charges, students, records, usage, settings, ever, teachers, invites, limits] = await Promise.all([
           all(() => sb.from('cities').select('*').order('code')),
           all(() => sb.from('schools').select('*').order('id')),
           all(() => sb.from('city_accounts').select('*').order('city_code')),
           all(() => sb.from('city_charges').select('*').order('id')),
           all(() => sb.from('students').select('*').order('id')),
-          all(() => sb.from('units').select('*').order('id')),
           all(() => sb.from('records').select('id, student_id, subject, question, minutes, created_at').gte('created_at', since).order('id')),
           all(() => sb.from('usage_logs').select('*').is('refunded_at', null).gte('created_at', since).order('id')),
           run(sb.from('feature_settings').select('*')),
@@ -189,7 +186,7 @@
         next.limits = { daily: limits.student_daily_limit, perTeacher: limits.students_per_teacher };
         const acc = new Map(accounts.map((a) => [a.city_code, a]));
         next.cities = cities.map((c) => toCity(c, acc.get(c.code))); next.schools = schools.map(toSchool);
-        next.students = students.map(toStudent); next.units = units.map(toUnit); next.records = records.map(toRecord); next.usage = usage.map(toUsage);
+        next.students = students.map(toStudent); next.records = records.map(toRecord); next.usage = usage.map(toUsage);
         next.chargeLog = charges.map((l) => ({ code: l.city_code, amount: l.amount, at: ts(l.created_at) }));
         settings.forEach((f) => { next.settings.prices[f.feature] = f.price; next.settings.models[f.feature] = f.model; });
         ever.forEach((e) => { next.everUsed[e.student_id] = (next.everUsed[e.student_id] || 0) + e.total; });
@@ -358,11 +355,6 @@
       if (Member.folders(studentId).includes(name)) return;
       await run(sb.from('note_folders').insert({ student_id: studentId, name }), { 23505: '이미 있는 폴더예요.' });
       db.folders.push(name);
-    },
-    unitsFor(st, subject) {
-      const sc = school(st.schoolId);
-      return db.units.filter((u) => u.level === sc.level && u.subject === subject && (!st.grade || u.grade === st.grade))
-        .sort((a, b) => a.grade - b.grade || a.semester - b.semester || a.order - b.order);
     },
     weekActivity(studentId) {
       const ws = startOfWeek();
@@ -583,40 +575,6 @@
       const counts = {}; recs.forEach((r) => { counts[r.subject] = (counts[r.subject] || 0) + 1; });
       return { counts, total: recs.length, records: recs };
     },
-    subjectDetail(subject) { // 단원 키워드 일치로 분류
-      const recs = Manager.subjectShare().records.filter((r) => r.subject === subject);
-      const units = db.units.filter((u) => u.subject === subject);
-      const res = {};
-      recs.forEach((r) => {
-        const hit = units.find((u) => u.concepts.split(',').some((c) => c.trim() && r.question.includes(c.trim().slice(0, 4))));
-        const k = hit ? hit.name.replace(/^\d+\.\s*/, '') : '미분류';
-        res[k] = (res[k] || 0) + 1;
-      });
-      return res;
-    },
-
-    unit(id) { return db.units.find((u) => u.id === Number(id)); },
-    units(filter) {
-      return db.units.filter((u) => u.level === filter.level && u.subject === filter.subject &&
-        (!filter.grade || u.grade === Number(filter.grade)) && (!filter.semester || u.semester === Number(filter.semester)))
-        .sort((a, b) => a.grade - b.grade || a.semester - b.semester || a.order - b.order);
-    },
-    async saveUnit(data) {
-      if (!data.name.trim()) throw new Error('단원명을 입력하세요.');
-      const clean = {
-        level: data.level, subject: data.subject, grade: Number(data.grade) || 0, semester: Number(data.semester) || 0,
-        sort_order: Number(data.order) || 0, name: data.name.trim(),
-        concepts: (data.concepts || '').split(',').map((s) => s.trim()).filter(Boolean).join(', '),
-      };
-      const t = sb.from('units');
-      const row = toUnit(await runOne(data.id ? t.update(clean).eq('id', data.id) : t.insert(clean)));
-      if (data.id) Object.assign(Manager.unit(data.id), row); else db.units.push(row);
-    },
-    async deleteUnit(id) {
-      await runOne(sb.from('units').delete().eq('id', Number(id)));
-      db.units = db.units.filter((u) => u.id !== Number(id));
-    },
-
     settings() { return db.settings; },
     /** patch: { solve: { price } | { model }, ... } */
     async saveFeatures(patch) {
