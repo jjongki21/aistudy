@@ -138,6 +138,7 @@ ul{margin:0;padding:0;list-style:none}
 .agree input:disabled{opacity:.45}
 .modal .legal{max-width:none;padding:0}
 .legal th,.legal td{white-space:normal}
+.legal table:not(.wide) tr>:first-child{white-space:nowrap}
 .legal a[href^="tel:"]{display:inline-block;padding:8px 0}
 .legal-x{position:sticky;top:0;z-index:2;display:flex;justify-content:flex-end;padding:10px 0;pointer-events:none}
 .legal-x .btn{pointer-events:auto;background:#fff}
