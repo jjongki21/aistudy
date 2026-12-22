@@ -131,3 +131,9 @@ ul{margin:0;padding:0;list-style:none}
   .legal .wide td{display:block;border:0;padding:3px 12px}
   .legal .wide td::before{content:attr(data-l) ' ';font-weight:700}
 }
+.agree small{display:block;margin-top:2px;color:var(--text-2)}
+.agree a.seen::after{content:' ✓';display:inline-block;text-decoration:none}
+.agree input:disabled{opacity:.45}
+.modal .legal{max-width:none;padding:0}
+.legal-x{position:sticky;top:0;z-index:2;display:flex;justify-content:flex-end;padding:10px 0;pointer-events:none}
+.legal-x .btn{pointer-events:auto;background:#fff}

@@ -144,6 +144,7 @@
     { key: 'step', label: '단계별 풀이', sort: (r) => r.step, render: (r) => `${r.step}건` },
     { key: 'chat', label: 'AI 채팅 답변', sort: (r) => r.chat, render: (r) => `${r.chat}건` },
     { key: 'recommend', label: '추천 학습', sort: (r) => r.recommend, render: (r) => `${r.recommend}건` },
+    { key: 'homework', label: '숙제 만들기', sort: (r) => r.homework, render: (r) => `${r.homework}건` },
   ];
 
   // ---------------------------------------------------------------- 로그인
@@ -441,7 +442,7 @@
       { key: 'grade', label: '학년', render: (r) => gradeTxt(r.student) },
       { key: 'total', label: '총 사용 건수', sort: (r) => r.total, render: (r) => `${r.total}건` },
       { key: 'points', label: '총 차감 포인트', sort: (r) => r.points, render: (r) => `<b>${num(r.points)}p</b>` },
-    ].concat(featCols, [{ key: 'd', label: '', render: (r) => detail(r.student) }]), A.studentRows(), { search: $('#q2'), searchText: (r) => r.student.name + r.student.loginId + r.school.name });
+    ].concat(featCols.filter((c) => c.key !== 'homework'), [{ key: 'd', label: '', render: (r) => detail(r.student) }]), A.studentRows(), { search: $('#q2'), searchText: (r) => r.student.name + r.student.loginId + r.school.name });
   }
 
   function pageStudentDetail(p) {

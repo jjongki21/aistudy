@@ -155,7 +155,29 @@
   }
 
   /** 약관 동의 체크 */
-  const AGREE = '<label class="agree"><input type="checkbox" id="agree"><span><a href="terms.html" target="_blank">이용약관</a>과 <a href="privacy.html" target="_blank">개인정보처리방침</a>을 확인했고 동의해요</span></label>';
+  const AGREE = '<label class="agree"><input type="checkbox" id="agree" disabled><span><a href="terms.html" target="_blank">이용약관</a>과 <a href="privacy.html" target="_blank">개인정보처리방침</a>을 확인했고 동의해요<small>두 문서를 모두 열어 보면 체크할 수 있어요.</small></span></label>';
+  /** 약관은 지금 화면 위에 띄운다. 새 탭으로 열면 앱 안 브라우저에서 입력하던 내용이 사라질 수 있다 */
+  const LEGAL = 'a[href="terms.html"],a[href="privacy.html"]';
+  async function openLegal(a) {
+    const href = a.getAttribute('href'), box = a.closest('.agree');
+    try {
+      const res = await fetch(`${href}?v=${VERSION}`);
+      if (!res.ok) throw new Error(res.status);
+      const doc = new DOMParser().parseFromString(await res.text(), 'text/html').querySelector('.legal');
+      const title = doc.querySelector('h1');
+      title.remove(); doc.querySelectorAll('.copyright,.legal-x').forEach((e) => e.remove());
+      modal(`<div class="modal-h"><h3>${title.textContent}</h3><button class="btn-icon" type="button" data-close aria-label="닫기">✕</button></div>
+        <div class="modal-b"><div class="legal">${doc.innerHTML}</div></div>
+        <div class="modal-f"><button class="btn btn-primary btn-block" type="button" data-close>닫기</button></div>`, { size: 'lg' });
+    } catch (e) { return toast('문서를 열지 못했어요. 다시 눌러 주세요.', true); }
+    if (!box) return;
+    a.classList.add('seen');
+    if (box.querySelectorAll('a.seen').length === 2) { box.querySelector('input').disabled = false; const s = box.querySelector('small'); if (s) s.remove(); }
+  }
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest(LEGAL);
+    if (a && !e.ctrlKey && !e.metaKey) { e.preventDefault(); openLegal(a); }
+  });
   /** 첫 로그인 화면 (학생·선생님 공용): 아직 안 한 것만 묻는다. me: { mustChange, agreed }, api: { firstPassword, agree } */
   function firstLogin(name, me, api, done, logout, student) {
     document.getElementById('app').innerHTML = `

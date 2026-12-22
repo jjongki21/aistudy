@@ -18,6 +18,7 @@
     step: '단계별 풀이',
     chat: 'AI 채팅 답변',
     recommend: '추천 학습',
+    homework: '숙제 만들기',
   };
   const SUBJECTS = { math: '수학', english: '영어', science: '과학', etc: '기타' };
   const LEVELS = { elementary: '초등학교', middle: '중학교', high: '고등학교' };
@@ -107,8 +108,10 @@
   const toUsage = (u) => ({ id: u.id, studentId: u.student_id, cityCode: u.city_code, schoolId: u.school_id, feature: u.feature, points: u.points, at: ts(u.created_at), recordId: u.record_id });
   const toNote = (w) => ({ id: w.id, studentId: w.student_id, recordId: w.record_id, folder: w.folder, createdAt: ts(w.created_at), stage: w.review_stage, reviewOn: w.review_on ? String(w.review_on).slice(0, 10) : null });
 
+  const toHomework = (h) => ({ id: h.id, subject: h.subject, topic: h.topic, dueOn: String(h.due_on).slice(0, 10), createdAt: ts(h.created_at), problems: h.problems || [], answers: [] });
+
   // ---------- 메모리 ----------
-  const empty = () => ({ cities: [], schools: [], students: [], records: [], usage: [], wrongnotes: [], folders: [], settings: { prices: {}, models: {} }, chargeLog: [], everUsed: {}, teachers: [], invites: [], limits: {}, classList: [], unassigned: [] });
+  const empty = () => ({ cities: [], schools: [], students: [], records: [], usage: [], wrongnotes: [], folders: [], settings: { prices: {}, models: {} }, chargeLog: [], everUsed: {}, teachers: [], invites: [], limits: {}, classList: [], unassigned: [], homeworks: [] });
   let db = empty();
   let meId = null, manager = null, teacher = null;
   let loadedAt = 0, loading = null;
@@ -135,18 +138,19 @@
     if (session && ROLE === 'member') {
       const uid = session.user.id;
       const since = new Date(startOfMonth(startOfMonth() - DAY)).toISOString();
-      const [me, records, similar, usage, notes, folders] = await Promise.all([
+      const [me, records, similar, usage, notes, folders, homeworks] = await Promise.all([
         run(sb.from('students').select('*').eq('id', uid).maybeSingle()),
         all(() => sb.from('records').select('*').eq('student_id', uid).order('created_at', { ascending: false }).order('id')),
         all(() => sb.rpc('my_similar_problems')),
         all(() => sb.from('usage_logs').select('*').eq('student_id', uid).is('refunded_at', null).gte('created_at', since).order('id')),
         all(() => sb.from('wrong_notes').select('*').order('id')),
         run(sb.from('note_folders').select('name').order('name')),
+        run(sb.rpc('my_homeworks')),
       ]);
       if (me && me.is_active) {
         nextMe = uid;
         next.students = [toStudent(me)]; next.records = records.map(toRecord);
-        next.usage = usage.map(toUsage); next.wrongnotes = notes.map(toNote); next.folders = folders.map((f) => f.name);
+        next.usage = usage.map(toUsage); next.wrongnotes = notes.map(toNote); next.folders = folders.map((f) => f.name); next.homeworks = homeworks.map(toHomework);
         const byId = new Map(next.records.map((r) => [r.id, r]));
         similar.forEach((s) => { const r = byId.get(s.record_id); if (r) r.similar.push(toSimilar(s)); });
         await Promise.all([signImages(next.records), mySchool(me.school_id)]);
@@ -158,7 +162,12 @@
     } else if (session && ROLE === 'teacher') {
       const t = await run(sb.from('teachers').select('*').eq('user_id', session.user.id).maybeSingle());
       if (t && t.is_active) {
-        const [list, free] = await Promise.all([run(sb.rpc('teacher_class').order('name')), run(sb.rpc('teacher_unassigned').order('name')), mySchool(t.school_id)]);
+        const [list, free, homeworks, answers] = await Promise.all([run(sb.rpc('teacher_class').order('name')), run(sb.rpc('teacher_unassigned').order('name')),
+          all(() => sb.from('homeworks').select('*').order('created_at', { ascending: false }).order('id')),
+          all(() => sb.from('homework_answers').select('*').order('homework_id').order('student_id').order('no')), mySchool(t.school_id)]);
+        next.homeworks = homeworks.map(toHomework);
+        const byId = new Map(next.homeworks.map((h) => [h.id, h]));
+        answers.forEach((a) => { const h = byId.get(a.homework_id); if (h) h.answers.push({ studentId: a.student_id, no: a.no, answer: a.answer, correct: a.is_correct }); });
         nextTeacher = toTeacher(t);
         next.classList = list.map((s) => Object.assign(toStudent(s), { monthCount: s.month_count })); next.unassigned = free.map(toStudent);
       }
@@ -263,9 +272,9 @@
   const student = (id) => db.students.find((s) => s.id === id);
   const usageOf = (filter) => db.usage.filter(filter);
 
-  /** 기능별 집계: { total, points, solve, similar, step, chat, recommend } */
+  /** 기능별 집계: { total, points, solve, similar, step, chat, recommend, homework } */
   function aggregate(list) {
-    const r = { total: 0, points: 0, solve: 0, similar: 0, step: 0, chat: 0, recommend: 0 };
+    const r = { total: 0, points: 0, solve: 0, similar: 0, step: 0, chat: 0, recommend: 0, homework: 0 };
     list.forEach((u) => { r.total++; r.points += u.points; r[u.feature]++; });
     return r;
   }
@@ -338,6 +347,16 @@
       return Object.assign(s, toSimilar(await ai('check', { similarId: simId, answer })));
     },
     recommend(subject) { return ai('recommend', { subject }); },
+    /** 우리 반 숙제. 안 끝낸 것부터, 마감이 빠른 순서 */
+    homeworks() {
+      const left = (h) => h.problems.filter((p) => p.correct == null).length;
+      return db.homeworks.map((h) => Object.assign({}, h, { left: left(h) }))
+        .sort((a, b) => (!a.left - !b.left) || (a.left ? a.dueOn.localeCompare(b.dueOn) : b.createdAt - a.createdAt));
+    },
+    async answerHomework(id, no, answer) {
+      const r = await ai('homework_answer', { homeworkId: id, no, answer });
+      return Object.assign(db.homeworks.find((h) => h.id === id).problems.find((p) => p.no === no), r);
+    },
     /** 정답을 봤다고 표시한다. 다음부터는 풀이가 바로 열린다 */
     async reveal(recordId) {
       const r = Member.record(recordId);
@@ -409,6 +428,11 @@
     async setActive(id, active) { db.classList.find((s) => s.id === id).active = await run(sb.rpc('teacher_set_active', { p_id: id, p_active: active })); },
     async claim(ids) { const n = await run(sb.rpc('teacher_claim', { p_ids: ids })); await sync(true); return n; },
     async release(ids) { const n = await run(sb.rpc('teacher_release', { p_ids: ids })); await sync(true); return n; },
+    homeworks() { return db.homeworks; },
+    /** d: { subject, topic, count, difficulty } → [{ question, steps, answer }]. 아직 내지 않은 문제 */
+    makeHomework(d) { return ai('homework_make', d); },
+    async giveHomework(d) { await ai('homework_give', d); await sync(true).catch(console.error); },
+    async deleteHomework(id) { await runOne(sb.from('homeworks').delete().eq('id', id)); db.homeworks = db.homeworks.filter((h) => h.id !== id); },
     async updateClass(grade, className) { await run(sb.rpc('teacher_update_class', { p_grade: grade, p_class: className })); await sync(true); },
   };
 

@@ -27,7 +27,7 @@
     const sc = Store.school(me.schoolId);
     const city = Store.city(sc.cityCode);
     const navItems = [
-      ['main', '홈'], ['study', 'AI 학습실'], ['subject', '과목별 학습방'], ['report', '학습 리포트'], ['wrongnote', '오답노트'],
+      ['main', '홈'], ['study', 'AI 학습실'], ['homework', '숙제'], ['subject', '과목별 학습방'], ['report', '학습 리포트'], ['wrongnote', '오답노트'],
     ];
     app.innerHTML = `
       <header class="topbar">
@@ -37,6 +37,7 @@
           <nav class="nav">
             <a href="#/main" class="${active === 'main' ? 'on' : ''}">홈</a>
             <a href="#/study" class="${active === 'study' ? 'on' : ''}">AI 학습실</a>
+            <a href="#/homework" class="${active === 'homework' ? 'on' : ''}">숙제</a>
             <div class="dd ${active === 'subject' ? 'on' : ''}" data-dd>
               <button type="button">과목별 학습방 ▾</button>
               <div class="dd-menu">
@@ -115,7 +116,7 @@
     const me = requireLogin(); if (!me) return;
     const ms = M.monthStats(me.id);
     const recent = M.records(me.id).slice(0, 5);
-    const wk = M.weekActivity(me.id), due = M.dueNotes(me.id);
+    const wk = M.weekActivity(me.id), due = M.dueNotes(me.id), hw = M.homeworks().filter((h) => h.left);
     const now = new Date();
     const todayIdx = (now.getDay() + 6) % 7;
     shell('main', `
@@ -135,6 +136,7 @@
         </div>
       </section>
 
+      ${hw.length ? `<div class="card due"><span class="ic">📝</span><div><b>숙제 ${hw.length}개</b><small>${esc(hw[0].topic)} · ${dueText(hw[0].dueOn)}</small></div><button class="btn btn-primary" type="button" data-hw>숙제 하기</button></div>` : ''}
       ${due.length ? `<div class="card due"><span class="ic">🔁</span><div><b>오늘 다시 풀 문제 ${due.length}개</b><small>오답노트에 저장한 문제예요.</small></div><button class="btn btn-primary" type="button" data-due>다시 풀기</button></div>` : ''}
 
       <div class="card-h" style="margin:26px 0 12px"><h3>이번 달 학습 현황</h3><small style="color:var(--text-3)">${now.getFullYear()}년 ${now.getMonth() + 1}월</small></div>
@@ -177,6 +179,7 @@
         </div>
       </div>`);
     $('[data-act="photo"]').onclick = () => openPhoto();
+    if (hw.length) $('[data-hw]').onclick = () => (hw.length === 1 ? openHomework(hw[0].id) : go('homework'));
     if (due.length) $('[data-due]').onclick = () => openSolution(due[0].record, 'retry');
     $('[data-act="input"]').onclick = () => openInput();
     $$('[data-rec-subj]').forEach((b) => b.onclick = () => openRecommend(b.dataset.recSubj));
@@ -568,6 +571,46 @@
     draw();
   }
 
+  // ---------------------------------------------------------------- 숙제
+  function dueText(d) {
+    const n = Math.round((new Date(d) - new Date(Store.util.fmtDate(new Date()))) / Store.DAY);
+    return n < 0 ? '마감이 지났어요' : n === 0 ? '오늘까지' : n === 1 ? '내일까지' : `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일까지`;
+  }
+  function pageHomework() {
+    const me = requireLogin(); if (!me) return;
+    const list = M.homeworks();
+    shell('homework', `
+      <div class="page-h"><div class="grow"><h1>숙제</h1></div><a class="btn btn-outline btn-sm" href="#/main">← 대시보드로</a></div>
+      <div class="card">${list.map((h) => `<button class="ritem" type="button" data-hw="${h.id}">${subjIcon(h.subject)}<span class="rtxt"><b>${esc(h.topic)}</b><small>${h.left ? `${dueText(h.dueOn)} · ` : ''}${h.problems.length}문제</small></span>
+        ${h.left ? `<span class="badge ${h.left < h.problems.length ? 'amber' : 'blue'}">${h.left}문제 남음</span>` : `<span class="badge green">${h.problems.filter((p) => p.correct).length}/${h.problems.length} 맞음</span>`}</button>`).join('') || '<p class="empty">아직 숙제가 없어요.</p>'}</div>`);
+    $$('[data-hw]').forEach((b) => b.onclick = () => openHomework(b.dataset.hw));
+  }
+  function openHomework(id) {
+    const h = M.homeworks().find((x) => x.id === id);
+    const m = modal(`<div class="modal-h"><h3>${SUBJ[h.subject]} · ${esc(h.topic)}</h3><button class="btn-icon" data-close>✕</button></div>
+      <div class="modal-b"><p class="hint" style="margin-bottom:10px">답은 한 번만 낼 수 있어요.</p>${h.problems.map((p) => `<div class="sim-card" data-no="${p.no}"></div>`).join('')}</div>`, { size: 'lg', onClose: refresh });
+    const draw = (p) => {
+      const card = $(`[data-no="${p.no}"]`, m.el), q = `<p style="font-weight:600;white-space:pre-wrap">${p.no}. ${MathText.html(p.question)}</p>`;
+      if (p.correct != null) {
+        card.innerHTML = `${q}<div class="res ${p.correct ? 'ok' : 'no'}">${p.correct ? '정답이에요! 🎉' : `아쉬워요. 내 답: ${MathText.html(p.userAnswer)} · 정답: ${MathText.html(p.answer)}`}</div>
+          <details ${p.correct ? '' : 'open'}><summary>풀이 보기</summary><div class="steps" style="margin-top:8px">${(p.steps || []).map((t, i) => `<div class="step"><span class="no">${i + 1}</span><p>${MathText.html(t)}</p></div>`).join('')}</div></details>`;
+        return;
+      }
+      card.innerHTML = `${q}<div class="mathbar" style="margin-top:10px"><input class="input" maxlength="200" autocomplete="off" placeholder="답을 입력하세요" aria-label="${p.no}번 답"><button class="btn btn-primary btn-sm" type="button">내기</button></div>`;
+      const inp = $('input', card), btn = $('button', card);
+      btn.onclick = () => {
+        const v = inp.value.trim(); if (!v) return toast('답을 입력해 주세요.', true);
+        busy(btn, async () => {
+          const r = await M.answerHomework(h.id, p.no, v); draw(r);
+          const now = M.homeworks().find((x) => x.id === h.id);
+          if (!now.left) toast(`숙제를 다 했어요! ${now.problems.length}문제 중 ${now.problems.filter((x) => x.correct).length}개 맞았어요.`);
+        });
+      };
+      inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) btn.click(); };
+    };
+    h.problems.forEach(draw);
+  }
+
   // ---------------------------------------------------------------- 오답노트
   function pageWrongNote() {
     const me = requireLogin(); if (!me) return;
@@ -631,11 +674,12 @@
     main: pageMain,
     study: pageStudy,
     'subject/:code': pageSubject,
+    homework: pageHomework,
     report: pageReport,
     wrongnote: pageWrongNote,
     profile: pageProfile,
   }, () => go(M.me() ? 'main' : 'login'), () => Store.sync());
   /** 모달 닫힌 뒤 현재 페이지 갱신(새 기록 반영) — 입력 중인 폼이 있는 페이지는 제외 */
-  function refresh() { if (!document.querySelector('.modal-back') && /#\/(main|study|subject|wrongnote|report)/.test(location.hash)) run(); }
+  function refresh() { if (!document.querySelector('.modal-back') && /#\/(main|study|homework|subject|wrongnote|report)/.test(location.hash)) run(); }
   run();
 })();

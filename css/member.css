@@ -254,3 +254,13 @@ label.ritem{cursor:pointer}
 .wcard .rv{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .wcard .rv .ans{align-self:center}
 .mathbar .input:not([data-math]){font-family:inherit}
+/* 숙제 */
+.due+.due{margin-top:10px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.two>*{min-width:0}
+.hw-q{display:flex;align-items:flex-start;gap:8px}
+.hw-q p{flex:1;min-width:0;font-weight:600;white-space:pre-wrap}
+.hw-q .btn-icon{flex:none;margin:-6px -6px 0 0}
+.sim-card details{margin-top:8px;font-size:13.5px}
+.sim-card summary{cursor:pointer;color:var(--primary);font-weight:600;padding:4px 0}
+.sim-card p{overflow-wrap:anywhere}
