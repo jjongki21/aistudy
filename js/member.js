@@ -341,6 +341,7 @@
     if (/^\s*1\).+\s2\)\s*\S/.test(lines[lines.length - 1])) lines.push(...lines.pop().split(/\s+(?=[2-9]\)\s*\S)/)); // 한 줄에 이어 쓴 보기
     const opts = [];
     while (lines.length) {
+      if (!lines[lines.length - 1].trim()) { lines.pop(); continue; }
       const m = lines[lines.length - 1].match(/^\s*(?:([1-9])\)|([①-⑨]))\s*(\S.*)$/);
       if (!m) break;
       const no = m[1] ? Number(m[1]) : '①②③④⑤⑥⑦⑧⑨'.indexOf(m[2]) + 1;
@@ -349,7 +350,7 @@
       if (no === 1) break;
     }
     const stem = lines.join('\n').trim();
-    return opts.length > 1 && opts[0].no === 1 && stem && !/모두/.test(stem) ? { stem, opts } : null;
+    return opts.length > 1 && opts[0].no === 1 && stem && !/(모두|전부)\s*(고르|골라|찾으|찾아|쓰|써|선택하)/.test(stem) ? { stem, opts } : null;
   }
   let pickNo = 0;
   /** 객관식이면 입력칸 대신 보기를 눌러 고른다. 고른 번호는 원래 입력칸에 들어가서 저장과 채점은 똑같이 된다 */
