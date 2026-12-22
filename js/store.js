@@ -105,7 +105,7 @@
   const toInvite = (i) => ({ schoolId: i.school_id, code: i.code, teacherLimit: i.teacher_limit, active: i.is_active });
   const toRecord = (r) => ({ id: r.id, studentId: r.student_id, subject: r.subject, question: r.question, image: '', imagePath: r.image_path, steps: r.steps || [], answer: r.answer, createdAt: ts(r.created_at), minutes: r.minutes, star: r.is_starred, unitId: r.unit_id, similar: [] });
   const toSimilar = (s) => ({ id: s.id, question: s.question, answer: s.answer || '', steps: s.steps || [], userAnswer: s.user_answer ?? null, correct: s.is_correct ?? null, createdAt: ts(s.created_at) });
-  const toUsage = (u) => ({ id: u.id, studentId: u.student_id, cityCode: u.city_code, feature: u.feature, points: u.points, at: ts(u.created_at), recordId: u.record_id });
+  const toUsage = (u) => ({ id: u.id, studentId: u.student_id, cityCode: u.city_code, schoolId: u.school_id, feature: u.feature, points: u.points, at: ts(u.created_at), recordId: u.record_id });
   const toNote = (w) => ({ id: w.id, studentId: w.student_id, recordId: w.record_id, folder: w.folder, createdAt: ts(w.created_at) });
 
   // ---------- 메모리 ----------
@@ -434,6 +434,7 @@
       Object.assign(db.teachers.find((t) => t.id === id), toTeacher(row));
     },
     resetPassword(id) { return accounts('reset_password', { userId: id }); },
+    async deleteStudent(id) { await accounts('delete_student', { userId: id }); await sync(true); },
     limits() { return db.limits; },
     async saveLimits(d) {
       await runOne(sb.from('app_settings').update({ student_daily_limit: d.daily, students_per_teacher: d.perTeacher }).eq('id', true));
@@ -445,8 +446,7 @@
       const ms = startOfMonth();
       return db.schools.map((s) => {
         const sts = db.students.filter((st) => st.schoolId === s.id);
-        const ids = new Set(sts.map((x) => x.id));
-        const used = usageOf((u) => ids.has(u.studentId) && u.at >= ms);
+        const used = usageOf((u) => u.schoolId === s.id && u.at >= ms);
         return Object.assign({}, s, { cityName: city(s.cityCode).name, students: sts.length, active: sts.filter((x) => x.lastLogin).length, monthUsage: used.length, agg: aggregate(used) });
       }).sort((a, b) => a.cityName.localeCompare(b.cityName) || a.name.localeCompare(b.name));
     },
@@ -526,7 +526,7 @@
         return { city: c, spent, days, level };
       });
       return {
-        activeStudents: new Set(monthUsage.map((u) => u.studentId)).size,
+        activeStudents: new Set(monthUsage.map((u) => u.studentId).filter(Boolean)).size,
         monthCount: monthUsage.length,
         unused: Manager.gapStudents().filter((g) => g.flags.includes('unused') || g.flags.includes('dropout')).length,
         topSubject: top ? { name: SUBJECTS[top[0]], pct: top[1] / subj.total * 100 } : null,

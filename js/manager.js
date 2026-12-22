@@ -422,7 +422,7 @@
         <div class="card stat"><span class="ic i-4">▾</span><div><small>월 3회 이하 사용</small><b>${cnt('low')}<span>명</span></b></div></div>
       </div>
       <div class="card"><div class="card-h"><h3>학습공백 자동 탐지 대상</h3><input class="input search" id="q1" placeholder="학생명/학교 검색..."></div><div id="t1"></div></div>
-      <div class="card"><div class="card-h"><h3>학생별 AI 기능 사용 통계 (이번 달)</h3><input class="input search" id="q2" placeholder="학생명/학교 검색..."></div><div id="t2"></div></div>`);
+      <div class="card"><div class="card-h"><h3>학생별 AI 기능 사용 통계 (이번 달)</h3><input class="input search" id="q2" placeholder="이름/아이디/학교 검색..."></div><div id="t2"></div></div>`);
     const gradeTxt = (s) => s.grade ? `${s.grade}학년` : '-';
     const detail = (s) => `<a class="btn btn-soft btn-sm" href="#/studentstats/${s.id}">상세</a>`;
     table($('#t1'), [
@@ -436,13 +436,13 @@
       { key: 'd', label: '', render: (g) => detail(g.student) },
     ], gaps, { search: $('#q1'), searchText: (g) => g.student.name + g.school.name, empty: '학습공백 대상 학생이 없어요. 👍' });
     table($('#t2'), [
-      { key: 'name', label: '학생명', sort: (r) => r.student.name, render: (r) => esc(r.student.name) },
+      { key: 'name', label: '학생명', sort: (r) => r.student.name, render: (r) => `${esc(r.student.name)} <small style="color:var(--text-3)">(${esc(r.student.loginId)})</small>` },
       { key: 'school', label: '학교', sort: (r) => r.school.name, render: (r) => esc(r.school.name) },
       { key: 'grade', label: '학년', render: (r) => gradeTxt(r.student) },
       { key: 'minutes', label: '학습시간', sort: (r) => r.minutes, render: (r) => minutesLabel(r.minutes) },
       { key: 'total', label: '총 사용 건수', sort: (r) => r.total, render: (r) => `${r.total}건` },
       { key: 'points', label: '총 차감 포인트', sort: (r) => r.points, render: (r) => `<b>${num(r.points)}p</b>` },
-    ].concat(featCols, [{ key: 'd', label: '', render: (r) => detail(r.student) }]), A.studentRows(), { search: $('#q2'), searchText: (r) => r.student.name + r.school.name });
+    ].concat(featCols, [{ key: 'd', label: '', render: (r) => detail(r.student) }]), A.studentRows(), { search: $('#q2'), searchText: (r) => r.student.name + r.student.loginId + r.school.name });
   }
 
   function pageStudentDetail(p) {
@@ -460,9 +460,10 @@
     shell('studentstats/' + st.id, '통계', '학생별 통계', `
       <div style="margin-bottom:16px"><a class="btn btn-outline btn-sm" href="#/studentstats">← 목록으로</a></div>
       <div class="card"><div class="card-b" style="display:flex;gap:30px;flex-wrap:wrap;align-items:center">
-        <div><h3 style="font-size:18px">${esc(st.name)}</h3><small style="color:var(--text-2)">${esc(d.school.name)} · ${st.grade ? st.grade + '학년' : '학년 미입력'}</small></div>
+        <div><h3 style="font-size:18px">${esc(st.name)} <small style="color:var(--text-2);font-weight:400">${esc(st.loginId)}</small></h3><small style="color:var(--text-2)">${esc(d.school.name)} · ${st.grade ? st.grade + '학년' : '학년 미입력'}</small></div>
         <div><small style="color:var(--text-2)">최근 로그인</small><br><b>${st.lastLogin ? fmtDateTime(st.lastLogin).replace(/\./g, '-').replace(/-(\d\d) /, '-$1 ') : '로그인 이력 없음'}</b></div>
         <div><small style="color:var(--text-2)">가입일</small><br><b>${fmtDate(st.joinedAt)}</b></div>
+        <button class="btn btn-danger btn-sm" type="button" id="del" style="margin-left:auto">계정 삭제</button>
       </div></div>
       <div class="row c-4">
         ${box('이번 주 질문 수', d.weekQ, d.prevWeekQ, '지난주', (v) => `${v}건`)}
@@ -474,6 +475,11 @@
         <div class="card"><div class="card-h"><h3>과목별 학습 분포 (이번 달)</h3></div><div class="card-b"><div id="dn"></div><div id="lg"></div></div></div>
         <div class="card"><div class="card-h"><h3>이번 달 학습 기록</h3></div><div id="t"></div></div>
       </div>`);
+    $('#del').onclick = async (e) => {
+      const b = e.currentTarget;
+      if (!await UI.confirmBox(`${esc(st.name)} (${esc(st.loginId)}) 삭제`, `${esc(d.school.name)} 학생이에요. 계정과 풀이 기록, 대화, 사진, 오답노트가 모두 지워지고 <b>되돌릴 수 없어요.</b>`, '삭제', true)) return;
+      busy(b, async () => { await A.deleteStudent(st.id); toast('학생 계정을 삭제했어요.'); go('studentstats'); });
+    };
     Charts.donut($('#dn'), items, { empty: '이번 달 학습 기록이 없습니다.' });
     $('#lg').innerHTML = items.length ? Charts.legend(items, { suffix: '건' }) : '';
     table($('#t'), [
