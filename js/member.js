@@ -568,12 +568,12 @@
       const units = M.unitsFor(me, code);
       shell('subject', `
         <div class="page-h"><div class="grow"><h1>${SUBJ[code]} 학습방</h1><p>지금까지 AI로 학습한 ${SUBJ[code]} 기록을 단원별로 모아볼 수 있어요.</p></div><a class="btn btn-outline btn-sm" href="#/main">← 대시보드로</a></div>
-        <div class="grid" style="grid-template-columns:220px 1fr;align-items:start">
+        <div class="grid g-units">
           <div class="card" style="padding:12px"><div class="side-units" data-units>
             <button class="on" data-u="">전체 보기</button>
             ${units.length ? units.map((u) => `<button data-u="${u.id}">${esc(u.name)}<small>${u.grade}학년 ${u.semester ? u.semester + '학기' : ''}</small></button>`).join('') : '<p class="hint" style="padding:10px">학년 정보에 맞는 단원 데이터가 아직 없어요.</p>'}
           </div></div>
-          <div><p class="label" style="margin-bottom:10px" data-ulabel>전체 보기</p><div class="rgrid" style="grid-template-columns:repeat(3,1fr)" data-grid></div><div style="text-align:center;margin-top:18px" data-morebox></div></div>
+          <div><p class="label" style="margin-bottom:10px" data-ulabel>전체 보기</p><div class="rgrid r-3" data-grid></div><div style="text-align:center;margin-top:18px" data-morebox></div></div>
         </div>`);
       $$('[data-u]').forEach((b) => b.onclick = () => {
         $$('[data-u]').forEach((x) => x.classList.toggle('on', x === b));

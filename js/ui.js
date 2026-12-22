@@ -96,7 +96,7 @@
         if (pp.length !== ap.length) continue;
         const params = {};
         if (pp.every((seg, i) => seg.startsWith(':') ? (params[seg.slice(1)] = decodeURIComponent(ap[i]), true) : seg === ap[i])) {
-          routes[pattern](params); window.scrollTo(0, 0); return;
+          routes[pattern](params); document.getElementById('app').scrollTop = 0; return;
         }
       }
       fallback();

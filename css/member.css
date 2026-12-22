@@ -5,7 +5,7 @@
 }
 
 /* ---------- 인증 화면 ---------- */
-.auth{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(circle at 90% 95%,#3b6cf6 0,transparent 30%),linear-gradient(160deg,#1e3a9a,#0d2a8a 60%,#123aa8)}
+.auth{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(circle at 90% 95%,#3b6cf6 0,transparent 30%),linear-gradient(160deg,#1e3a9a,#0d2a8a 60%,#123aa8)}
 .auth-card{width:100%;max-width:380px;background:#fff;border-radius:22px;padding:34px 30px 26px;box-shadow:0 30px 80px rgba(0,0,0,.25)}
 .brand{display:flex;align-items:center;justify-content:center;gap:8px;font-weight:800;color:var(--primary);font-size:15px}
 .brand .logo{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,#3b6cf6,#1c3fc4);display:grid;place-items:center;color:#fff}
@@ -199,6 +199,10 @@
 .wcard p{font-size:13.5px;font-weight:600;cursor:pointer}
 .wcard .ans{background:var(--primary-soft);color:var(--primary);border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;align-self:flex-start}
 
+.g-units{grid-template-columns:220px 1fr;align-items:start}
+.r-3{grid-template-columns:repeat(3,1fr)}
+.grid>*,.rgrid>*{min-width:0}
+
 /* 반응형 */
 @media (max-width:1024px){
   .g-main{grid-template-columns:1fr}
@@ -210,7 +214,9 @@
   .hamburger{display:grid}
   .topbar-in{justify-content:space-between}
   .g-3,.g-2,.g-4{grid-template-columns:1fr}
+  .g-units{grid-template-columns:1fr}
   .rgrid{grid-template-columns:repeat(2,1fr)}
+  .g-units .side-units{max-height:190px;overflow-y:auto}
   .hero{padding:26px 22px}
   .hero h1{font-size:22px}
   .mobile-nav{display:flex!important}

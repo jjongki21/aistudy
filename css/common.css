@@ -3,6 +3,10 @@
 
 *,*::before,*::after{box-sizing:border-box}
 html,body{margin:0;padding:0}
+/* 페이지가 아니라 #app 안쪽만 스크롤한다. 그래야 휴대폰의 주소창·하단 바가 스크롤할 때 들락날락하지 않는다 */
+html{overflow:hidden}
+body{height:100vh;height:100dvh;overflow:hidden}
+#app{height:100%;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch}
 body{font-family:'Pretendard Variable',Pretendard,-apple-system,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-size:14px;line-height:1.5;color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}

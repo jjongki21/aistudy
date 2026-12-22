@@ -13,14 +13,14 @@ html.dark .badge.gray{background:#32383e;color:#adb5bd}
 html.dark table th{background:#262a2f}
 
 /* 로그인 */
-.m-auth{min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#405189,#2c3a68);padding:24px}
+.m-auth{min-height:100%;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#405189,#2c3a68);padding:24px}
 .m-auth form{background:#fff;color:#212529;border-radius:14px;padding:34px 30px;width:100%;max-width:380px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
 .m-auth h1{font-size:20px;text-align:center;margin-bottom:4px}
 .m-auth p{text-align:center;color:#6c757d;font-size:12.5px;margin-bottom:22px}
 .m-auth .input{background:#fff}
 
 /* 레이아웃 */
-.layout{display:flex;min-height:100vh}
+.layout{display:flex;min-height:100%}
 .side{width:250px;flex:none;background:var(--side);color:var(--side-text);position:fixed;inset:0 auto 0 0;overflow-y:auto;z-index:40;transition:width .2s}
 .side .logo{height:60px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:16px;letter-spacing:-.2px}
 .side .menu-t{font-size:11px;text-transform:uppercase;letter-spacing:.05em;padding:14px 22px 8px;opacity:.6}
@@ -120,3 +120,5 @@ html.dark .notice{background:#3a3020;border-color:#5a4a20;color:#f5d38a}
 
 @media (max-width:1100px){.c-4{grid-template-columns:repeat(2,1fr)}.c-8-4,.c-4-8,.c-2{grid-template-columns:1fr}}
 @media (max-width:760px){.side{width:0}.main{margin-left:0}body.side-open .side{width:250px}.c-4{grid-template-columns:1fr}.ptitle{padding:0 14px}.content{padding:0 14px 14px}}
+/* 칸 안의 넓은 표가 칸 자체를 화면 밖으로 밀지 않게 한다 (표만 옆으로 스크롤) */
+.row>*{min-width:0}
