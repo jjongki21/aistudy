@@ -86,7 +86,7 @@
         list.forEach((r) => (groups[g.name(r)] = groups[g.name(r)] || []).push(r));
         html = Object.keys(groups).sort((a, b) => a.localeCompare(b)).map((k) => {
           const open = g.isOpen(k, q);
-          return `<tr class="grp"><td colspan="${cols.length}"><button type="button" data-grp="${esc(k)}" aria-expanded="${open}"><b>${esc(k)}</b><span>${g.summary(groups[k])}</span></button></td></tr>${open ? groups[k].map(row).join('') : ''}`;
+          return `<tr class="t-grp"><td colspan="${cols.length}"><button type="button" data-grp="${esc(k)}" aria-expanded="${open}"><b>${esc(k)}</b><span>${g.summary(groups[k])}</span></button></td></tr>${open ? groups[k].map(row).join('') : ''}`;
         }).join('');
       } else html = list.map(row).join('');
       el.querySelector('tbody').innerHTML = list.length ? html
