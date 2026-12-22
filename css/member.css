@@ -218,3 +218,4 @@
 .mobile-nav{display:none;flex-direction:column;padding:8px 16px 14px;gap:2px;border-top:1px solid var(--line-2)}
 .mobile-nav a{padding:10px;border-radius:10px;font-weight:600}
 .mobile-nav a.on{background:var(--primary-soft);color:var(--primary)}
+@media (max-width:640px){.q-box img{max-height:36vh}}
