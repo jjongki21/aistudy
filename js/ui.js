@@ -195,5 +195,23 @@
     });
   }
 
-  global.UI = { VERSION, $, $$, toast, modal, confirmBox, router, go, busy, readFileAsDataURL, shrinkImage, checkPw, passwordModal, firstLogin, copyText };
+  /** 지자체 로고 파일 → 저장할 이미지. 투명한 배경을 살리려고 PNG로 줄이고, 너무 크면 흰 배경 JPG로 바꾼다 */
+  async function readLogo(file) {
+    if (!/^image\/(png|jpe?g)$/.test(file.type)) throw new Error('JPG, PNG 파일만 올릴 수 있어요.');
+    if (file.size > 10 * 1024 * 1024) throw new Error('10MB 이하 이미지만 올릴 수 있어요.');
+    const img = new Image();
+    img.src = await readFileAsDataURL(file);
+    try { await img.decode(); } catch (e) { throw new Error('이미지를 읽지 못했어요. 다른 파일을 골라 주세요.'); }
+    const k = Math.min(1, 400 / img.width, 160 / img.height), c = document.createElement('canvas'), x = c.getContext('2d');
+    c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+    x.drawImage(img, 0, 0, c.width, c.height);
+    const png = c.toDataURL('image/png');
+    if (png.length < 150000) return png;
+    x.globalCompositeOperation = 'destination-over'; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.85);
+  }
+  /** 왼쪽 위 로고: 지자체 로고가 있으면 그것을, 없으면 앱 로고를 보여준다 */
+  const brandLogo = (city) => city && city.logo ? `<img class="city-logo" src="${Store.util.esc(city.logo)}" alt="${Store.util.esc(city.name)}">` : '<span class="logo">🤖</span>';
+
+  global.UI = { readLogo, brandLogo, VERSION, $, $$, toast, modal, confirmBox, router, go, busy, readFileAsDataURL, shrinkImage, checkPw, passwordModal, firstLogin, copyText };
 })(window);

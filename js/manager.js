@@ -78,19 +78,19 @@
       if (q && opts.searchText) list = list.filter((r) => opts.searchText(r).toLowerCase().includes(q.toLowerCase()));
       if (sortKey) { const c = cols.find((x) => x.key === sortKey); list.sort((a, b) => { const va = c.sort(a), vb = c.sort(b); return (va > vb ? 1 : va < vb ? -1 : 0) * dir; }); }
       const row = (r) => `<tr>${cols.map((c) => `<td class="${c.cls || ''}${c.key === 'name' ? ' t-name' : ''}" data-l="${c.label}">${c.render ? c.render(r) : esc(r[c.key])}</td>`).join('')}</tr>`;
-      const g = opts.group;
+      const g = opts.group, groups = {};
       let html;
       if (g) {
-        const groups = {};
         list.forEach((r) => (groups[g.name(r)] = groups[g.name(r)] || []).push(r));
         html = Object.keys(groups).sort((a, b) => a.localeCompare(b)).map((k) => {
           const open = g.isOpen(k, q);
-          return `<tr class="t-grp"><td colspan="${cols.length}"><button type="button" data-grp="${esc(k)}" aria-expanded="${open}"><b>${esc(k)}</b><span>${g.summary(groups[k])}</span></button></td></tr>${open ? groups[k].map(row).join('') : ''}`;
+          return `<tr class="t-grp"><td colspan="${cols.length}"><div><button type="button" data-grp="${esc(k)}" aria-expanded="${open}"><b>${esc(k)}</b><span>${g.summary(groups[k])}</span></button>${g.action ? `<button class="btn btn-outline btn-sm" type="button" data-gact="${esc(k)}">${g.action}</button>` : ''}</div></td></tr>${open ? groups[k].map(row).join('') : ''}`;
         }).join('');
       } else html = list.map(row).join('');
       el.querySelector('tbody').innerHTML = list.length ? html
         : `<tr><td colspan="${cols.length}" class="empty">${opts.empty || '데이터가 없습니다.'}</td></tr>`;
       if (g) $$('[data-grp]', el).forEach((b) => b.onclick = () => { g.toggle(b.dataset.grp); draw(); });
+      if (g && g.action) $$('[data-gact]', el).forEach((b) => b.onclick = () => g.onAction(b.dataset.gact, groups[b.dataset.gact]));
       fitTable(el);
       if (opts.onDraw) opts.onDraw(el, list.length);
     }
@@ -200,7 +200,7 @@
       { key: 'act', label: '', render: (r) => `<button class="btn btn-outline btn-sm" data-lim="${r.id}">한도 설정</button>` },
     ], A.schoolRows(), {
       search: $('#q'), searchText: (r) => r.cityName + r.name + r.region,
-      group: cityGroup((l) => `학교 ${num(l.length)}곳 · 학생 ${sum(l, 'students')}명 · 이번 달 ${sum(l, 'monthUsage')}건`),
+      group: Object.assign(cityGroup((l) => `학교 ${num(l.length)}곳 · 학생 ${sum(l, 'students')}명 · 이번 달 ${sum(l, 'monthUsage')}건`), { action: '한도 일괄 설정', onAction: openLimits }),
       filter: schoolFilter((r) => r, (r) => r.students > 0), empty: '조건에 맞는 학교가 없습니다.',
       onDraw: (el, n) => { $('#cnt').textContent = `${num(n)}곳`; $$('[data-lim]', el).forEach((b) => b.onclick = () => openLimit(b.dataset.lim)); },
     });
@@ -213,17 +213,21 @@
       if (r.missing.length) modal(`<div class="modal-h"><h3>나이스에 없는 학교 ${r.missing.length}곳</h3><button class="btn-icon" type="button" data-close>✕</button></div><div class="modal-b"><p>${r.missing.map(esc).join(', ')}</p><p class="hint">지우지 않고 그대로 두었어요.</p></div>`);
     });
   }
-  function openLimit(id) {
-    const s = Store.school(id);
-    const m = modal(`<div class="modal-h"><h3>${esc(s.name)} · 월 사용 한도</h3><button class="btn-icon" data-close>✕</button></div>
-      <form data-f novalidate><div class="modal-b"><div class="field"><label>한 달 최대 사용 건수</label><input class="input" type="number" min="1" step="1" name="n" value="${s.limit || ''}" placeholder="비워두면 무제한"></div>
-        <p class="hint">학교 전체 학생의 AI 사용 건수를 합산하며, 매월 1일에 다시 시작돼요.</p><div class="err" data-e></div></div>
-      <div class="modal-f"><button class="btn btn-outline" type="button" data-close>취소</button><button class="btn btn-primary" type="submit">저장</button></div></form>`);
+  const openLimit = (id) => openLimits(Store.school(id).name, [Store.school(id)]);
+  /** 학교 한 곳 또는 묶음에 보이는 학교 모두의 한도. rows: [{ id, limit, cityCode }] */
+  function openLimits(name, rows) {
+    const many = name !== rows[0].name, same = rows.every((r) => r.limit === rows[0].limit), all = A.schoolRows().filter((r) => r.cityCode === rows[0].cityCode).length;
+    const m = modal(`<div class="modal-h"><h3>${esc(name)} · 월 사용 한도</h3><button class="btn-icon" data-close>✕</button></div>
+      <form data-f novalidate><div class="modal-b"><div class="field"><label>${many ? '학교마다 ' : ''}한 달 최대 사용 건수</label><input class="input" type="number" min="1" step="1" name="n" value="${same && rows[0].limit || ''}" placeholder="비워두면 무제한"></div>
+        <p class="hint">학교 전체 학생의 AI 사용 건수를 합산하며, 매월 1일에 다시 시작돼요.</p>
+        ${many && rows.length < all ? `<p class="hint">지금 검색 조건에 맞는 ${num(rows.length)}곳만 바뀌어요. (전체 ${num(all)}곳)</p>` : ''}
+        ${many && !same ? '<p class="hint">학교마다 따로 정해 둔 한도도 이 값으로 바뀌어요.</p>' : ''}<div class="err" data-e></div></div>
+      <div class="modal-f"><button class="btn btn-outline" type="button" data-close>취소</button><button class="btn btn-primary" type="submit">${many ? `학교 ${num(rows.length)}곳에 저장` : '저장'}</button></div></form>`);
     $('[data-f]', m.el).onsubmit = (e) => {
       e.preventDefault();
       const raw = e.target.n.value.trim(), v = Number(raw);
       if (e.target.n.validity.badInput || (raw && (!Number.isInteger(v) || v < 1 || v > 2147483647))) return ($('[data-e]', m.el).textContent = '1 이상의 정수를 입력하거나 비워두세요.');
-      busy($('button[type=submit]', m.el), async () => { await A.saveSchoolLimit(s.id, v); m.close(); toast('한도를 저장했어요.'); pageSchools(); });
+      busy($('button[type=submit]', m.el), async () => { await A.saveLimitsFor(rows.map((r) => r.id), v); m.close(); toast(many ? `학교 ${num(rows.length)}곳의 한도를 저장했어요.` : '한도를 저장했어요.'); pageSchools(); });
     };
   }
 
@@ -244,12 +248,14 @@
       </div>`);
     const draw = () => table($('#t'), [
       { key: 'name', label: '지자체', sort: (c) => c.name, render: (c) => `${esc(c.name)} <small style="color:var(--text-3)">(${esc(c.code)})</small>` },
+      { key: 'logo', label: '로고', render: (c) => c.logo ? `<img class="logo-thumb" src="${esc(c.logo)}" alt="">` : '기본' },
       { key: 'balance', label: '잔액', sort: (c) => c.balance, render: (c) => `${num(c.balance)}p` },
       { key: 'status', label: '상태', render: (c) => statusBadge(c.status) },
-      { key: 'act', label: '', render: (c) => `<button class="btn btn-outline btn-sm" data-tg="${c.code}">${c.status === 'active' ? '비활성화' : '활성화'}</button>` },
+      { key: 'act', label: '', render: (c) => `<button class="btn btn-outline btn-sm" data-logo="${c.code}">로고 변경</button> <button class="btn btn-outline btn-sm" data-tg="${c.code}">${c.status === 'active' ? '비활성화' : '활성화'}</button>` },
     ], A.cities(), {
       search: $('#q'), searchText: (c) => c.name + c.code,
       onDraw: (el) => {
+        $$('[data-logo]', el).forEach((b) => b.onclick = () => openLogo(Store.city(b.dataset.logo), draw));
         $$('[data-tg]', el).forEach((b) => b.onclick = () => busy(b, async () => { const s = await A.toggleCity(b.dataset.tg); toast(s === 'active' ? '활성화했어요.' : '비활성화했어요. 소속 학생은 AI 기능을 쓸 수 없어요.'); draw(); }));
       },
     });
@@ -278,10 +284,31 @@
     $('#rq').oninput = () => { clearTimeout(timer); timer = setTimeout(() => { if ($('#rq')) search(); }, 250); };
     $('#f').onsubmit = async (e) => {
       e.preventDefault(); if (!picked) return search();
-      const region = picked, file = e.target.elements.logo.files[0]; let logo = '';
-      if (file) { if (file.size > 2 * 1024 * 1024) return ($('#e').textContent = '로고는 2MB 이하만 가능해요.'); logo = await UI.shrinkImage(await UI.readFileAsDataURL(file), 300); }
-      busy($('#f .btn-block'), async () => { const r = await A.addRegion(region, regions, logo); toast(`추가했어요: ${r.name}. 포인트·계약에서 계약을 시작해 주세요.`); if (location.hash === '#/cityadmin') pageCityAdmin(); }, (msg) => { $('#e').textContent = msg; });
+      const region = picked, file = e.target.elements.logo.files[0];
+      busy($('#f .btn-block'), async () => { const logo = file ? await UI.readLogo(file) : ''; const r = await A.addRegion(region, regions, logo); toast(`추가했어요: ${r.name}. 포인트·계약에서 계약을 시작해 주세요.`); if (location.hash === '#/cityadmin') pageCityAdmin(); }, (msg) => { $('#e').textContent = msg; });
     };
+  }
+
+  function openLogo(c, done) {
+    const m = modal(`<div class="modal-h"><h3>${esc(c.name)} 로고</h3><button class="btn-icon" type="button" data-close aria-label="닫기">✕</button></div>
+      <form data-f novalidate style="display:contents"><div class="modal-b">
+        <div class="logo-view" data-v></div>
+        <input type="file" accept="image/png,image/jpeg" hidden data-file>
+        <button class="btn btn-outline btn-block" type="button" data-pick>이미지 선택</button>
+        ${c.logo ? '<button class="btn btn-outline btn-block" type="button" data-clear style="margin-top:8px">기본 로고로 되돌리기</button>' : ''}
+        <div class="err" data-e></div></div>
+      <div class="modal-f"><button class="btn btn-outline" type="button" data-close>취소</button><button class="btn btn-primary" type="submit" disabled>저장</button></div></form>`);
+    const file = $('[data-file]', m.el), save = $('[type=submit]', m.el), err = (msg) => { $('[data-e]', m.el).textContent = msg; };
+    let logo = c.logo;
+    const show = () => { $('[data-v]', m.el).innerHTML = logo ? `<img src="${esc(logo)}" alt="">` : '🤖'; save.disabled = logo === c.logo; };
+    show();
+    $('[data-pick]', m.el).onclick = () => file.click();
+    file.onchange = async () => {
+      const f = file.files[0]; file.value = ''; if (!f) return;
+      err(''); try { logo = await UI.readLogo(f); show(); } catch (e) { err(e.message); }
+    };
+    if (c.logo) $('[data-clear]', m.el).onclick = () => { err(''); logo = ''; show(); };
+    $('[data-f]', m.el).onsubmit = (e) => { e.preventDefault(); busy(save, async () => { await A.saveCityLogo(c.code, logo); m.close(); toast('로고를 저장했어요.'); done(); }, err); };
   }
 
   // ---------------------------------------------------------------- 포인트·계약

@@ -61,7 +61,7 @@
     const sc = Store.school(me.schoolId), list = T.students(), free = T.unassigned();
     app.innerHTML = `
       <header class="topbar"><div class="topbar-in" style="justify-content:space-between">
-        <span class="tb-brand"><span class="logo">🤖</span><span><b>${esc(sc.name)}</b><small>AI 학습 지원</small></span></span>
+        <span class="tb-brand">${UI.brandLogo(Store.city(sc.cityCode))}<span><b>${esc(sc.name)}</b><small>AI 학습 지원</small></span></span>
         <div class="dd" id="me"><button class="me-btn" type="button">${esc(me.name)} 선생님 ▾</button>
           <div class="dd-menu right"><button type="button" data-act="edit">학년·반 변경</button><button type="button" data-act="pw">비밀번호 변경</button><button type="button" data-act="out">로그아웃</button></div></div>
       </div></header>

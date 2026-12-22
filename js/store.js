@@ -451,9 +451,16 @@
       await sync(true);
       return data;
     },
-    async saveSchoolLimit(id, limit) {
-      const row = await runOne(sb.from('schools').update({ monthly_limit: limit || null }).eq('id', id));
-      Object.assign(school(id), toSchool(row));
+    /** 여러 학교의 한도를 한 번에. limit 0 = 무제한 → 바뀐 학교 수 */
+    async saveLimitsFor(ids, limit) {
+      const n = await run(sb.rpc('manager_set_limits', { p_ids: ids, p_limit: limit || null }));
+      ids.forEach((id) => { school(id).limit = limit || 0; });
+      return n;
+    },
+    /** logo: 이미지 data URL, 빈 값이면 앱 기본 로고로 되돌린다 */
+    async saveCityLogo(code, logo) {
+      const row = await runOne(sb.from('cities').update({ logo_url: logo || null }).eq('code', code));
+      city(code).logo = row.logo_url || '';
     },
     /** 실적 보고서 숫자. from, to: 'YYYY-MM-DD' (끝날 포함) */
     cityReport(code, from, to) { return run(sb.rpc('manager_city_report', { p_city: code, p_from: from, p_to: to })); },

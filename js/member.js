@@ -32,7 +32,7 @@
     app.innerHTML = `
       <header class="topbar">
         <div class="topbar-in">
-          <a class="tb-brand" href="#/main"><span class="logo">${city.logo ? `<img src="${esc(city.logo)}" alt="" style="width:100%;height:100%;object-fit:contain;border-radius:inherit">` : '🤖'}</span><span><b>${esc(city.name)} AI 학습</b><small>지원 시스템</small></span></a>
+          <a class="tb-brand" href="#/main">${UI.brandLogo(city)}<span><b>${esc(city.name)} AI 학습</b><small>지원 시스템</small></span></a>
           <span class="tb-school">${esc(sc.name)}</span>
           <nav class="nav">
             <a href="#/main" class="${active === 'main' ? 'on' : ''}">홈</a>
