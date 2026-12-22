@@ -96,7 +96,7 @@
   const ts = (v) => (v ? new Date(v).getTime() : 0);
   const toSchool = (s) => ({ id: s.id, cityCode: s.city_code, name: s.name, level: s.level, region: s.region, limit: s.monthly_limit || 0, status: s.is_active ? 'active' : 'inactive' });
   const toCity = (c, a) => ({
-    code: c.code, name: c.name, logo: c.logo_url || '', status: c.is_active ? 'active' : 'inactive',
+    code: c.code, name: c.name, sido: c.sido, sigungu: c.sigungu, logo: c.logo_url || '', status: c.is_active ? 'active' : 'inactive',
     balance: a ? a.balance : 0, monthly: a ? a.monthly_amount : 0, start: (a && a.contract_start) || '', end: (a && a.contract_end) || '', contractActive: !!(a && a.contract_active),
   });
   const toStudent = (s) => ({ id: s.id, loginId: s.login_id, name: s.name, phone: s.phone, birth: s.birth, schoolId: s.school_id, grade: s.grade || 0, teacherId: s.teacher_id, active: s.is_active, mustChange: s.must_change_password, joinedAt: ts(s.joined_at), lastLogin: ts(s.last_login_at) });
@@ -127,12 +127,16 @@
     const { data: { session } } = await sb.auth.getSession();
     const next = empty();
     let nextMe = null, nextManager = null, nextTeacher = null;
-    const base = [all(() => sb.from('cities').select('*').order('code')), all(() => sb.from('schools').select('*').order('id'))];
+    // 학생·선생님은 자기 학교와 지자체만 받는다 (전국 학교를 다 받지 않게)
+    const mySchool = async (id) => {
+      const s = await run(sb.from('schools').select('*, cities(*)').eq('id', id).single());
+      next.schools = [toSchool(s)]; next.cities = [toCity(s.cities)];
+    };
 
     if (session && ROLE === 'member') {
       const uid = session.user.id;
       const since = new Date(startOfMonth(startOfMonth() - DAY)).toISOString();
-      const [cities, schools, me, units, records, similar, usage, notes, folders] = await Promise.all(base.concat([
+      const [me, units, records, similar, usage, notes, folders] = await Promise.all([
         run(sb.from('students').select('*').eq('id', uid).maybeSingle()),
         all(() => sb.from('units').select('*').order('id')),
         all(() => sb.from('records').select('*').eq('student_id', uid).order('created_at', { ascending: false }).order('id')),
@@ -140,15 +144,14 @@
         all(() => sb.from('usage_logs').select('*').eq('student_id', uid).is('refunded_at', null).gte('created_at', since).order('id')),
         all(() => sb.from('wrong_notes').select('*').order('id')),
         run(sb.from('note_folders').select('name').order('name')),
-      ]));
-      next.cities = cities.map((c) => toCity(c)); next.schools = schools.map(toSchool);
+      ]);
       if (me && me.is_active) {
         nextMe = uid;
         next.students = [toStudent(me)]; next.units = units.map(toUnit); next.records = records.map(toRecord);
         next.usage = usage.map(toUsage); next.wrongnotes = notes.map(toNote); next.folders = folders.map((f) => f.name);
         const byId = new Map(next.records.map((r) => [r.id, r]));
         similar.forEach((s) => { const r = byId.get(s.record_id); if (r) r.similar.push(toSimilar(s)); });
-        await signImages(next.records);
+        await Promise.all([signImages(next.records), mySchool(me.school_id)]);
       } else {
         const t = me ? null : await run(sb.from('teachers').select('*').eq('user_id', uid).maybeSingle());
         if (t && t.is_active) nextTeacher = toTeacher(t); // 화면이 선생님 페이지로 보낸다
@@ -157,16 +160,17 @@
     } else if (session && ROLE === 'teacher') {
       const t = await run(sb.from('teachers').select('*').eq('user_id', session.user.id).maybeSingle());
       if (t && t.is_active) {
-        const [cities, schools, list, free] = await Promise.all(base.concat([run(sb.rpc('teacher_class').order('name')), run(sb.rpc('teacher_unassigned').order('name'))]));
+        const [list, free] = await Promise.all([run(sb.rpc('teacher_class').order('name')), run(sb.rpc('teacher_unassigned').order('name')), mySchool(t.school_id)]);
         nextTeacher = toTeacher(t);
-        next.cities = cities.map((c) => toCity(c)); next.schools = schools.map(toSchool);
         next.classList = list.map((s) => Object.assign(toStudent(s), { monthCount: s.month_count })); next.unassigned = free.map(toStudent);
       }
     } else if (session && ROLE === 'manager') {
       const m = await run(sb.from('managers').select('*').eq('user_id', session.user.id).maybeSingle());
       if (m) {
         const since = new Date(startOfMonth(startOfMonth() - DAY)).toISOString();
-        const [cities, schools, accounts, charges, students, units, records, usage, settings, ever, teachers, invites, limits] = await Promise.all(base.concat([
+        const [cities, schools, accounts, charges, students, units, records, usage, settings, ever, teachers, invites, limits] = await Promise.all([
+          all(() => sb.from('cities').select('*').order('code')),
+          all(() => sb.from('schools').select('*').order('id')),
           all(() => sb.from('city_accounts').select('*').order('city_code')),
           all(() => sb.from('city_charges').select('*').order('id')),
           all(() => sb.from('students').select('*').order('id')),
@@ -178,7 +182,7 @@
           all(() => sb.from('teachers').select('*').order('user_id')),
           all(() => sb.from('school_invites').select('*').order('school_id')),
           run(sb.from('app_settings').select('student_daily_limit, students_per_teacher').single()),
-        ]));
+        ]);
         nextManager = { id: m.user_id, name: m.name };
         next.teachers = teachers.map(toTeacher); next.invites = invites.map(toInvite);
         next.limits = { daily: limits.student_daily_limit, perTeacher: limits.students_per_teacher };
@@ -189,7 +193,7 @@
         settings.forEach((f) => { next.settings.prices[f.feature] = f.price; next.settings.models[f.feature] = f.model; });
         ever.forEach((e) => { next.everUsed[e.student_id] = (next.everUsed[e.student_id] || 0) + e.total; });
       } else await sb.auth.signOut({ scope: 'local' });
-    } else await Promise.all(base);
+    }
     db = next; meId = nextMe; manager = nextManager; teacher = nextTeacher;
   }
   /** 비공개 사진은 1시간짜리 임시 주소로만 볼 수 있다 */
@@ -242,6 +246,14 @@
   async function signOut() { await sb.auth.signOut({ scope: 'local' }); db = empty(); meId = null; manager = null; teacher = null; loadedAt = 0; }
 
   // ---------- 조회 헬퍼 ----------
+  const SIDO = { 충청북도: '충북', 충청남도: '충남', 전라북도: '전북', 전라남도: '전남', 경상북도: '경북', 경상남도: '경남' };
+  const shortSido = (s) => SIDO[s] || s.slice(0, 2);
+  /** 한글 → 영문 소문자 (지역 코드용): 경산 → gyeongsan */
+  function romanize(t) {
+    const I = 'g kk n d tt r m b pp s ss  j jj ch k t p h'.split(' '), V = 'a ae ya yae eo e yeo ye o wa wae oe yo u wo we wi yu eu ui i'.split(' ');
+    const F = ' k k k n n n t l k m l l l p l m p p t t ng t t k t p t'.split(' ');
+    return [...t].map((c) => { const n = c.charCodeAt(0) - 0xac00; return n < 0 || n > 11171 ? '' : I[Math.floor(n / 588)] + V[Math.floor((n % 588) / 28)] + F[n % 28]; }).join('');
+  }
   const school = (id) => db.schools.find((s) => s.id === Number(id));
   const city = (code) => db.cities.find((c) => c.code === code);
   const student = (id) => db.students.find((s) => s.id === id);
@@ -448,10 +460,21 @@
       const row = await runOne(sb.from('schools').update({ monthly_limit: limit || null }).eq('id', id));
       Object.assign(school(id), toSchool(row));
     },
-    async createCity(data) {
-      if (!/^[a-z0-9_-]+$/.test(data.code)) throw new Error('지자체 코드는 영문 소문자/숫자로 입력하세요.');
-      const row = await runOne(sb.from('cities').insert({ code: data.code, name: data.name, logo_url: data.logo || null }), { 23505: '이미 존재하는 지자체 코드예요.' });
-      db.cities.push(toCity(row));
+    /** 전국 시·군·구 → [{ sido, sigungu, schools, city_code(서비스 중이면) }] */
+    regions() { return all(() => sb.rpc('manager_regions').order('sido').order('sigungu')); },
+    searchSchools(q) { return run(sb.rpc('manager_search_schools', { p_q: q })); },
+    /** 서비스 지역 추가 → 등록된 학교 수. regions: 이름이 겹치는 지역을 가리는 데 쓴다 */
+    async addRegion(r, regions, logo) {
+      const same = regions.filter((x) => x.sigungu === r.sigungu).length > 1, short = shortSido(r.sido);
+      const name = !r.sigungu ? short : same || /구$/.test(r.sigungu) ? `${short} ${r.sigungu}` : r.sigungu;
+      const base = romanize(r.sigungu ? r.sigungu.replace(/(..)[시군구]$/, '$1') : short) || 'region';
+      const used = new Set(db.cities.map((c) => c.code));
+      let code = base;
+      if (used.has(code)) code = `${base}-${romanize(short)}`;
+      for (let i = 2; used.has(code); i++) code = `${base}-${i}`;
+      const n = await run(sb.rpc('manager_add_region', { p_sido: r.sido, p_sigungu: r.sigungu, p_code: code, p_name: name, p_logo: logo || '' }), { 23505: '이미 추가한 지역이에요.' });
+      await sync(true);
+      return { name, schools: n };
     },
     async toggleCity(code) {
       const c = city(code);

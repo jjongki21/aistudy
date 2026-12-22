@@ -132,3 +132,9 @@ html.dark .notice{background:#3a3020;border-color:#5a4a20;color:#f5d38a}
 /* 칸 안의 넓은 표가 칸 자체를 화면 밖으로 밀지 않게 한다 (표만 옆으로 스크롤) */
 .row>*{min-width:0}
 @media (max-width: 640px) { .card-h { flex-wrap: wrap; gap: 10px } .card-h:has(#sync) h3 { flex: 1 1 100% } }
+.region-list{max-height:320px;overflow-y:auto;overscroll-behavior:contain}
+.region-list button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:11px 8px;border:0;border-bottom:1px solid var(--line-2);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.region-list button:hover:not(:disabled){background:var(--line-2)}
+.region-list button:disabled{cursor:default}
+.region-list b,.region-list small{display:block}
+.region-list small{color:var(--text-2);margin-top:2px}
