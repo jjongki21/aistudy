@@ -248,7 +248,7 @@
 
   // ---------- 조회 헬퍼 ----------
   const SIDO = { 충청북도: '충북', 충청남도: '충남', 전라북도: '전북', 전라남도: '전남', 경상북도: '경북', 경상남도: '경남' };
-  const shortSido = (s) => SIDO[s] || s.slice(0, 2);
+  const shortSido = (s) => SIDO[s] || (s.match(/\((.+)\)/) || [])[1] || s.slice(0, 2); // 전남광주통합특별시(광주) → 광주
   /** 한글 → 영문 소문자 (지역 코드용): 경산 → gyeongsan */
   function romanize(t) {
     const I = 'g kk n d tt r m b pp s ss  j jj ch k t p h'.split(' '), V = 'a ae ya yae eo e yeo ye o wa wae oe yo u wo we wi yu eu ui i'.split(' ');
@@ -463,7 +463,7 @@
     },
     /** 전국 지자체 → [{ sido, sigungu('전체'면 시·도 전체, 세종은 ''), schools, state, title, search }] */
     async regions() {
-      const list = await all(() => sb.rpc('manager_regions').order('sido').order('sigungu'));
+      const list = (await all(() => sb.rpc('manager_regions').order('sido').order('sigungu'))).filter((r) => r.sido !== '재외한국학교');
       list.forEach((r) => { r.title = `${r.sido} ${r.sigungu}`.trim(); r.search = `${r.title} ${shortSido(r.sido)} ${r.sigungu}`; });
       return list.sort((a, b) => a.sido.localeCompare(b.sido) || (b.sigungu === '전체') - (a.sigungu === '전체') || a.sigungu.localeCompare(b.sigungu));
     },
